@@ -16,7 +16,9 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from pydantic import SecretStr
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
 from tests.integration.lc.test_migration_0498 import run, scalar
@@ -64,6 +66,20 @@ def db(stack_settings: Settings) -> Iterator[tuple[Config, str]]:
     )
     yield cfg, target_super
     asyncio.run(_admin(superuser, f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+
+
+def enforced(dsn: str, sql: str, **params: Any) -> None:
+    """One statement with foreign keys enforced (`run` seeds in replica mode, which skips them)."""
+
+    async def go() -> None:
+        engine = create_async_engine(dsn)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text(sql), params)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(go())
 
 
 def has_column(dsn: str) -> bool:
@@ -174,7 +190,7 @@ def test_round_trip(db: tuple[Config, str]) -> None:
     run_id = insert_run(su, document)
     # A run's file can't be deleted from under it.
     with pytest.raises(IntegrityError, match=FK):
-        run(su, "DELETE FROM documents WHERE id = :d", d=document)
+        enforced(su, "DELETE FROM documents WHERE id = :d", d=document)
     insert_run(su, None)
 
     # Downgrade with a REPORT_EXPORT document still stored: the column goes, the type stays.
