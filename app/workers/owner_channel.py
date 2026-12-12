@@ -8,7 +8,7 @@ import uuid
 
 from pydantic import JsonValue, ValidationError
 
-from app.clients.owner_whatsapp.base import OwnerWhatsAppError
+from app.clients.owner_whatsapp.base import InboundEvent, OwnerWhatsAppError
 from app.clients.owner_whatsapp.factory import get_owner_whatsapp
 from app.clients.queue.factory import get_task_queue
 from app.clients.scanning.factory import get_virus_scanner
@@ -22,7 +22,6 @@ from app.services.owner_channel_inbound import copy_media
 from app.services.owner_voice_notes import store_owner_voice_note
 from app.workers.base import TenantTask
 from app.workers.celery_app import celery_app
-from app.workers.member_whatsapp import parse_event
 from app.workers.runner import run_async
 
 log = get_logger("worker.owner_whatsapp")
@@ -71,7 +70,7 @@ async def store_voice_note_body(event: dict[str, JsonValue], membership_id: str)
         log.warning("owner_voice_note_channel_off")
         return "skipped"
     try:
-        parsed = parse_event(event)
+        parsed = InboundEvent.model_validate(event)  # the webhook serialised every field
     except ValidationError:
         log.warning("owner_voice_note_unreadable")
         return "skipped"
