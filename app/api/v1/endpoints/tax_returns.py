@@ -18,8 +18,13 @@ from app.api.deps.tax_returns import get_tax_return_service
 from app.api.screens import screens
 from app.core.permissions import Permission
 from app.schemas.pagination import Page
-from app.schemas.tax_returns import TaxReturnCheckRead, TaxReturnLineRead, TaxReturnUploadRead
-from app.services.tax_returns.service import MAX_BYTES, TaxReturnService
+from app.schemas.tax_returns import (
+    TaxReturnCheckRead,
+    TaxReturnLineRead,
+    TaxReturnUploadRead,
+    TaxReturnUploadResult,
+)
+from app.services.tax_returns.service import WORKBOOK_MAX_BYTES, TaxReturnService
 
 READ = [Depends(require(Permission.FINANCE_READ))]
 WRITE = [Depends(require(Permission.FINANCE_WRITE))]
@@ -31,12 +36,12 @@ router = APIRouter(prefix="/tax-returns", tags=["tax-returns"])
 
 @router.post(
     "/uploads",
-    response_model=TaxReturnUploadRead,
+    response_model=TaxReturnUploadResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
     openapi_extra=SCREENS,
     summary="Upload a tax return",
-    responses={200: {"model": TaxReturnUploadRead, "description": "Same file as the current"}},
+    responses={200: {"model": TaxReturnUploadResult, "description": "Same file as the current"}},
 )
 async def upload_tax_return(
     response: Response,
@@ -46,12 +51,13 @@ async def upload_tax_return(
     tax_id: Annotated[str | None, Form(min_length=1, max_length=32)] = None,
     period: Annotated[str | None, Form(pattern=PERIOD)] = None,
     service: TaxReturnService = Depends(get_tax_return_service),
-) -> TaxReturnUploadRead:
+) -> TaxReturnUploadResult:
     """Store the return's export lines as the new version for its tax id and period (the
     previous version is kept, superseded). The same file as the current version: 200 with it,
     nothing stored. Nothing is filed anywhere. An offline-tool Excel workbook needs `tax_id` and
-    `period` (it has neither); a JSON sent with them must agree with its own."""
-    data = await file.read(MAX_BYTES + 1)
+    `period` (it has neither); a JSON sent with them must agree with its own. A JSON is at most
+    5 MB, a workbook 25 MB (the service checks which); `warnings` name what was not read."""
+    data = await file.read(WORKBOOK_MAX_BYTES + 1)
     upload, created = await service.upload(
         kind_code, file.filename or "upload", data, tax_id=tax_id, period=period
     )

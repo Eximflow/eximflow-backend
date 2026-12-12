@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 import pytest
 from openpyxl import Workbook
 
+from app.services.imports import tabular
 from app.services.imports.tabular import TabularError, read_sheet_rows
 
 
@@ -77,3 +78,36 @@ def test_reads_the_named_sheet() -> None:
     got = read_sheet_rows(padded, "exp", max_rows=2, max_columns=2)
     assert got is not None
     assert (got[0][0], got[-1][0], len(got)) == ("a", "b", 52)
+
+
+def test_formula_cells_and_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A formula without a cached value (openpyxl saves none) reads as blank.
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "exp"
+    ws.append(["Export Type", "Taxable Value"])
+    ws.append(["WPAY", "=1000*2"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    assert read_sheet_rows(buf.getvalue(), "exp", max_rows=5, max_columns=2) == [
+        ["Export Type", "Taxable Value"],
+        ["WPAY", None],
+    ]
+    # The scan cap counts blank rows too.
+    padded = workbook({"exp": [["a"], *([[None, None]] * 30), ["b"]]})
+    monkeypatch.setattr(tabular, "SCAN_ROWS_MAX", 20)
+    with pytest.raises(TabularError) as err:
+        read_sheet_rows(padded, "exp", max_rows=5, max_columns=2)
+    assert err.value.code == "too_many_rows"
+    monkeypatch.setattr(tabular, "SCAN_ROWS_MAX", 100_000)
+    # Zip bomb guard: the declared unpacked size and the number of parts, before unpacking.
+    data = workbook({"exp": [["a"]]})
+    with pytest.raises(TabularError) as err:
+        read_sheet_rows(data, "exp", max_rows=5, max_columns=2, max_unpacked_bytes=1000)
+    assert err.value.code == "unpacked_too_large"
+    assert read_sheet_rows(data, "exp", max_rows=5, max_columns=2) == [["a", None]]
+    monkeypatch.setattr(tabular, "MAX_ZIP_MEMBERS", 3)
+    with pytest.raises(TabularError) as err:
+        read_sheet_rows(data, "exp", max_rows=5, max_columns=2)
+    assert err.value.code == "unpacked_too_large"

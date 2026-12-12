@@ -229,6 +229,22 @@ def test_refusals() -> None:
         assert _code([COLUMNS, row(**{"Taxable Value": amount})]) == "bad_amount", amount
     assert _code([COLUMNS, row(**{"Invoice Value": "-0.01"})]) == "bad_amount"
     assert _code([COLUMNS, row(Rate="eighteen")]) == "bad_amount"
+    # A rate outside 0-100 %, and a sum over the invoice's rate rows that overflows NUMERIC(18,4).
+    for rate in ("100.01", "180", "-1", "-0.5%"):
+        assert _code([COLUMNS, row(Rate=rate)]) == "bad_amount", rate
+    assert parse([COLUMNS, row(Rate="100%")])[0]["tax"] == Decimal("1000000.00")
+    big = "90000000000000"  # 9 x 10^13: each fits, the sum doesn't
+    assert _code([COLUMNS, row(**{"Taxable Value": big}), row(**{"Taxable Value": big})]) == (
+        "bad_amount"
+    )
+    assert _code([COLUMNS, row(**{"Cess Amount": big}), row(**{"Cess Amount": big})]) == (
+        "bad_amount"
+    )
+    # IGST derived per row past 10^14: 99,999,999,999,999 @ 100 % twice.
+    huge = "99999999999999"
+    assert _code([COLUMNS, row(**{"Taxable Value": huge}, Rate="100"), row(Rate="100")]) == (
+        "bad_amount"
+    )
     # An unknown date text is unknown, not refused.
     [line] = parse([COLUMNS, row(**{"Invoice date": "5th November"})])
     assert line["idt"] is None
@@ -238,6 +254,24 @@ def test_refusals() -> None:
     # Rate rows of one invoice don't count as invoices.
     rates = [COLUMNS] + [row(Rate=str(r % 28)) for r in range(MAX_LINES + 5)]
     assert len(parse(rates)) == 1
+
+
+def test_wopay_pays_no_igst_whatever_its_rate() -> None:
+    rows = [COLUMNS, ["WOPAY", "L/1", "05-Nov-2026", "100", None, None, None, "18", "1000", None]]
+    [line] = parse(rows)
+    assert (line["paid"], line["taxable"], line["tax"]) == (False, Decimal("1000"), Decimal("0.00"))
+
+
+def test_unknown_columns_warn() -> None:
+    rows = [[*COLUMNS, "Applicable % of Tax Rate", None, "  Remarks  "], [*EXAMPLE[0], "65%"]]
+    parsed = parse_gstr1_workbook(rows, HEADER)
+    assert len(parsed.lines) == 1
+    assert parsed.lines[0].tax_amount == Decimal("180000.00")  # the 65 % column is not read
+    assert parsed.warnings == (
+        "the exp worksheet's column 'Applicable % of Tax Rate' isn't read",
+        "the exp worksheet's column 'Remarks' isn't read",
+    )
+    assert parse_gstr1_workbook([COLUMNS, *EXAMPLE], HEADER).warnings == ()
 
 
 def test_kind_declares_the_workbook() -> None:

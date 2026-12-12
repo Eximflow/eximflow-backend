@@ -5,7 +5,9 @@ from `tests/packs/gstr1_samples.py`)."""
 
 from __future__ import annotations
 
+import base64
 import io
+import os
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -58,7 +60,14 @@ def frozen() -> Iterator[None]:
         yield
 
 
-def workbook(exp: list[list[object]] | None, *, sheet: str = "exp", header: bool = True) -> bytes:
+def workbook(
+    exp: list[list[object]] | None,
+    *,
+    sheet: str = "exp",
+    header: bool = True,
+    headers: list[str] = HEADERS,
+    padding: int = 0,
+) -> bytes:
     """The offline tool's layout: other sections' sheets, then `exp` with its summary block."""
     wb = Workbook()
     first = wb.active
@@ -71,10 +80,13 @@ def workbook(exp: list[list[object]] | None, *, sheet: str = "exp", header: bool
         ws.append([None, "No. of Invoices", None, "Total Invoice Value"])
         ws.append([None, len(exp), None, 0])
         if header:
-            ws.append(HEADERS)
+            ws.append(headers)
         for row in exp:
             ws.append(row)
     wb.create_sheet("hsn(b2b)").append(["HSN", "Description"])
+    master = wb.create_sheet("master")  # incompressible filler, as the template's own bulk
+    for _ in range(padding):
+        master.append([base64.b64encode(os.urandom(22_000)).decode()])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -265,6 +277,51 @@ async def test_workbook_example_lines(client: httpx.AsyncClient, ws: Workspace) 
         ("EXP/26-27/041", "2026-11-05", "INMUN1", "7801234", "2026-11-07", 1000000.0, 180000.0),
         ("EXP/26-27/044", "2026-11-18", "INNSA1", "7809999", "2026-11-20", 400000.0, 66000.0),
     ]
+
+
+async def test_workbook_size_limits_and_warnings(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """A workbook the size of the official template (~6.7 MiB) is read; a JSON keeps 5 MB; only
+    this route accepts the larger body. An unknown column is a warning, not a refusal."""
+    await register(ws, GSTIN)
+    big = workbook(example_rows(), padding=330)
+    assert 6.5 * 2**20 < len(big) < 25 * 2**20
+    made = ok(await send(client, ws.headers(), big), 201)
+    assert (made["line_count"], made["warnings"]) == (2, [])
+    # Another route still refuses a body above its old limit.
+    r = await client.post(
+        f"{API}/gov-files/import",
+        data={"kind_code": "X"},
+        files={"file": ("big.xlsx", big, XLSX)},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 413, r.text
+    # A JSON over 5 MB and a workbook over 25 MB: 422 with each limit.
+    json_big = b" " * (5 * 2**20 + 1)
+    r = await client.post(
+        UPLOADS,
+        data={"kind_code": KIND},
+        files={"file": ("GSTR1.json", json_big, "application/json")},
+        headers=ws.headers(),
+    )
+    problem(r, 422, "tax_return_too_large")
+    assert "5 MB" in r.json()["detail"]
+    r = await send(client, ws.headers(), b"PK\x03\x04" + b"\x00" * (25 * 2**20 - 3))
+    problem(r, 422, "tax_return_too_large")
+    assert "25 MB" in r.json()["detail"]
+    assert await footprint(ws) == (1, 2, 1)
+    # Unknown columns: read without them, named in `warnings`.
+    extra = workbook(
+        [[*example_rows()[0], "65%", "note"]],
+        headers=[*HEADERS, "Applicable % of Tax Rate", "Remarks"],
+    )
+    warned = ok(await send(client, ws.headers(), extra, period="2026-10"), 201)
+    assert warned["line_count"] == 1
+    assert warned["warnings"] == [
+        "the exp worksheet's column 'Applicable % of Tax Rate' isn't read",
+        "the exp worksheet's column 'Remarks' isn't read",
+    ]
+    listed = ok(await client.get(UPLOADS, headers=ws.headers()))
+    assert "warnings" not in listed["items"][0]
 
 
 # ---------------------------------------------------------------- AC4: errors store nothing

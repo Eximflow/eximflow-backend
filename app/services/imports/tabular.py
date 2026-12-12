@@ -156,20 +156,42 @@ def read_table(
 # --- #882 one worksheet by name (the GSTR-1 offline tool's `exp`)
 # Rows scanned at most, blank ones included: a real template pre-formats ~20,000 empty rows.
 SCAN_ROWS_MAX = 100_000
+# A zip bomb guard, checked on the zip's directory before anything is unpacked. The official
+# GSTR-1 template unpacks to ~55 MiB in 129 parts.
+MAX_UNPACKED_BYTES = 256 * 1024 * 1024
+MAX_ZIP_MEMBERS = 2000
+
+
+def _check_unpacked(data: bytes, max_unpacked_bytes: int) -> None:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = archive.infolist()
+    except (zipfile.BadZipFile, ValueError, OSError) as exc:
+        raise TabularError("unreadable") from exc
+    if len(members) > MAX_ZIP_MEMBERS or sum(m.file_size for m in members) > max_unpacked_bytes:
+        raise TabularError("unpacked_too_large", limit=max_unpacked_bytes)
 
 
 def read_sheet_rows(
-    data: bytes, sheet: str, *, max_rows: int, max_columns: int
+    data: bytes,
+    sheet: str,
+    *,
+    max_rows: int,
+    max_columns: int,
+    max_unpacked_bytes: int = MAX_UNPACKED_BYTES,
 ) -> list[list[str | None]] | None:
     """The cell texts (`cell_text`) of the worksheet named `sheet` (case-insensitive, trimmed), top to
     bottom, at most `max_rows` rows of `max_columns` cells; None when the workbook has no such sheet.
-    Raises TabularError("unreadable") for a file openpyxl can't open, ("too_many_rows") past the cap.
+    Raises TabularError("unreadable") for a file openpyxl can't open, ("too_many_rows") past the cap,
+    ("unpacked_too_large") when the zip declares more than `max_unpacked_bytes` or
+    `MAX_ZIP_MEMBERS` parts.
 
     Blank rows don't count towards the cap; trailing blank rows are dropped."""
     from openpyxl import load_workbook
 
+    _check_unpacked(data, max_unpacked_bytes)
     try:
-        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
     except Exception as exc:  # corrupt zip, not a workbook, malformed XML: never a 500
         raise TabularError("unreadable") from exc
     try:
@@ -179,10 +201,10 @@ def read_sheet_rows(
             return None
         raw: list[list[str | None]] = []
         filled = 0
-        scanned = 0
         try:
-            for row in workbook[name].iter_rows(values_only=True):
-                scanned += 1
+            for scanned, row in enumerate(
+                workbook[name].iter_rows(max_col=max_columns, values_only=True), start=1
+            ):
                 if scanned > SCAN_ROWS_MAX:
                     raise TabularError("too_many_rows", limit=max_rows)
                 cells = [cell_text(v) for v in row[:max_columns]]

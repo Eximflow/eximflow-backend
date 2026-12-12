@@ -40,7 +40,9 @@ from app.services.lc_read_service import MAX_BYTES as LC_READ_MAX_BYTES
 from app.services.notification_rules import install as install_notifications
 from app.services.screening.hooks import install as install_screening
 from app.services.tally.hooks import install as install_tally_sync
-from app.services.tax_returns.service import MAX_BYTES as TAX_RETURN_MAX_BYTES  # --- #864
+
+# --- #864, #882: the larger of a tax return's limits (a JSON 5 MB, a workbook 25 MB)
+from app.services.tax_returns.service import WORKBOOK_MAX_BYTES as TAX_RETURN_MAX_BYTES
 from app.services.voice_service import MAX_BYTES as VOICE_NOTE_MAX_BYTES  # --- #127
 from app.services.webhooks.fanout import install as install_webhooks
 
@@ -119,7 +121,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
             rf"{p}/onboarding-imports/[^/]+/files",
             settings.onboarding_max_files_per_request * (settings.document_max_bytes + extra),
         ),
-        # --- #864 a tax return read back for the refund pre-check: 5 MB
+        # --- #864 a tax return read back for the refund pre-check: 5 MB JSON, 25 MB workbook (#882);
+        # this route only, every other keeps its limit
         BodyLimit.of(rf"{p}/tax-returns/uploads", TAX_RETURN_MAX_BYTES + extra),
         # --- #127 a voice note: 25 MB of audio
         BodyLimit.of(rf"{p}/voice-notes", VOICE_NOTE_MAX_BYTES + extra),

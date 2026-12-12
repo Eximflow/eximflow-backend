@@ -25,6 +25,7 @@ TAX_RETURNS: Final[dict[str, str]] = {
     ),
     "reason_no_export_sheet": "it has no worksheet named {sheet} (Table 6A exports)",
     "reason_too_many_rows": "its {sheet} worksheet has more than {limit} rows",
+    "reason_unpacked_too_large": "it unpacks to more than {limit_mb} MB or has too many parts",
     # --- end #882
     "tax_return_too_large": "The file is larger than {limit_mb} MB.",
     "tax_return_unreadable": "We couldn't read this file: {detail}",

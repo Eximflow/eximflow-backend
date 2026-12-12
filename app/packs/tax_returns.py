@@ -61,6 +61,8 @@ class TaxReturnExportLine:
 class TaxReturnParsed:
     header: TaxReturnHeader
     lines: tuple[TaxReturnExportLine, ...]
+    # --- #882 what the parser noticed but didn't refuse (an unknown column), pack copy
+    warnings: tuple[str, ...] = ()
 
 
 class TaxReturnField(StrEnum):

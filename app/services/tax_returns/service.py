@@ -19,6 +19,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Protocol
 
+import anyio
+import anyio.to_thread
+
 from app.core import clock
 from app.core.constants import AuditAction
 from app.core.copy.tax_return_blockers import TAX_RETURN_BLOCKERS
@@ -57,6 +60,7 @@ from app.schemas.tax_returns import (
     TaxReturnLineRead,
     TaxReturnMatchStatus,
     TaxReturnUploadRead,
+    TaxReturnUploadResult,
 )
 from app.services.entity_support import resolve_entity
 from app.services.gov_files.service import pack_label
@@ -77,7 +81,10 @@ OPEN_STATUSES: Final = (
 )
 _SPREADSHEET_NAMES: Final = (".xlsx", ".xls", ".xlsm", ".csv", ".zip")
 _OLE_MAGIC: Final = b"\xd0\xcf\x11\xe0"  # legacy .xls
-# --- #882 offline-tool workbook: the limits of a worksheet read
+# --- #882 offline-tool workbook: the limits of a worksheet read. The official GSTR-1 template is
+# ~6.7 MiB empty (55 MiB unpacked), so a workbook may be larger than a JSON.
+WORKBOOK_MAX_BYTES: Final = 25 * 1024 * 1024
+WORKBOOK_MAX_UNPACKED_BYTES: Final = 256 * 1024 * 1024
 WORKBOOK_MAX_ROWS: Final = 5000
 WORKBOOK_MAX_COLUMNS: Final = 20
 
@@ -100,6 +107,13 @@ def _tax_id(value: str | None) -> str | None:
 
 def _upload_read(upload: TaxReturnUpload) -> TaxReturnUploadRead:
     return TaxReturnUploadRead.model_validate(upload)
+
+
+def _upload_result(upload: TaxReturnUpload, warnings: Sequence[str]) -> TaxReturnUploadResult:
+    """--- #882 the upload with the parser's warnings."""
+    return TaxReturnUploadResult.model_validate(
+        {**_upload_read(upload).model_dump(), "warnings": list(warnings)}
+    )
 
 
 def _month(period: str) -> tuple[date, date]:
@@ -226,21 +240,23 @@ class TaxReturnService:
         data: bytes,
         header: TaxReturnHeader | None = None,  # --- #882 from the form, when both were sent
     ) -> TaxReturnParsed:
-        if len(data) > MAX_BYTES:
-            raise _error(
-                "tax_return_too_large",
-                TAX_RETURNS["tax_return_too_large"].format(limit_mb=MAX_BYTES // 2**20),
-            )
-        if not data.strip():
-            raise _unreadable("empty", TAX_RETURNS["reason_empty"])
-        # --- #882 offline-tool workbook
+        # --- #882 offline-tool workbook: its own size limit
         base = filename.lower().rsplit("/", 1)[-1]
-        if (
+        workbook = (
             kind.parse_workbook is not None
             and kind.workbook_sheet is not None
             and data.startswith(XLSX_MAGIC)
             and base.endswith(".xlsx")
-        ):
+        )
+        limit = WORKBOOK_MAX_BYTES if workbook else MAX_BYTES
+        if len(data) > limit:
+            raise _error(
+                "tax_return_too_large",
+                TAX_RETURNS["tax_return_too_large"].format(limit_mb=limit // 2**20),
+            )
+        if not data.strip():
+            raise _unreadable("empty", TAX_RETURNS["reason_empty"])
+        if workbook and kind.parse_workbook is not None and kind.workbook_sheet is not None:
             return self._parse_workbook(
                 kind, kind.workbook_sheet, kind.parse_workbook, data, header
             )
@@ -282,10 +298,21 @@ class TaxReturnService:
             raise _error("tax_return_header_required")
         try:
             rows = read_sheet_rows(
-                data, sheet, max_rows=WORKBOOK_MAX_ROWS, max_columns=WORKBOOK_MAX_COLUMNS
+                data,
+                sheet,
+                max_rows=WORKBOOK_MAX_ROWS,
+                max_columns=WORKBOOK_MAX_COLUMNS,
+                max_unpacked_bytes=WORKBOOK_MAX_UNPACKED_BYTES,
             )
         except TabularError as err:
             log.info("tax_return_workbook_unreadable", kind_code=kind.code, error=err.code)
+            if err.code == "unpacked_too_large":
+                raise _unreadable(
+                    "unpacked_too_large",
+                    TAX_RETURNS["reason_unpacked_too_large"].format(
+                        limit_mb=WORKBOOK_MAX_UNPACKED_BYTES // 2**20
+                    ),
+                ) from err
             if err.code == "too_many_rows":
                 raise _unreadable(
                     "too_many_lines",
@@ -314,7 +341,7 @@ class TaxReturnService:
         *,
         tax_id: str | None = None,  # --- #882 the form's GSTIN and period
         period: str | None = None,
-    ) -> tuple[TaxReturnUploadRead, bool]:
+    ) -> tuple[TaxReturnUploadResult, bool]:
         """Store the return as the new current version; `(upload, created)`. The same file as the
         current version returns that version and stores nothing. A workbook names neither filer
         nor period, so the form gives both (#882); a JSON sent with them must agree."""
@@ -328,7 +355,8 @@ class TaxReturnService:
             if form_tax_id is not None and form_period is not None
             else None
         )
-        parsed = self._parse(declared, filename, data, header)
+        # Off the event loop: reading a workbook is CPU-bound (#882).
+        parsed = await anyio.to_thread.run_sync(self._parse, declared, filename, data, header)
         if (form_tax_id is not None and form_tax_id != parsed.header.tax_id) or (
             form_period is not None and form_period != parsed.header.period
         ):
@@ -377,7 +405,7 @@ class TaxReturnService:
             kind_code=kind.code, tax_id=tax_id, period=period, lock=True
         )
         if current is not None and current.sha256 == sha256:
-            return _upload_read(current), False
+            return _upload_result(current, parsed.warnings), False
         version = await self._uploads.last_version(
             kind_code=kind.code, tax_id=tax_id, period=period
         )
@@ -468,7 +496,7 @@ class TaxReturnService:
                     because=TAX_RETURN_BLOCKERS["rechecked"].format(name=kind.name, period=period),
                 )
         # --- end #881
-        return _upload_read(upload), True
+        return _upload_result(upload, parsed.warnings), True
 
     # ================================================================ reads
 
@@ -635,4 +663,4 @@ class TaxReturnService:
         )
 
 
-__all__ = ["MAX_BYTES", "TaxReturnService"]
+__all__ = ["MAX_BYTES", "WORKBOOK_MAX_BYTES", "TaxReturnService"]

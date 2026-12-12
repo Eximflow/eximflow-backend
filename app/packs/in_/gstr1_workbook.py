@@ -10,8 +10,10 @@ Sources read 2026-12-12 (official only):
   tutorial.gst.gov.in/offlineutilities/returns/ and bundles "GSTR-1 and GSTR-2 Excel workbook
   template", section-wise CSV files and the user manual; it publishes the zip's SHA-256.
 - [W2] https://tutorial.gst.gov.in/offlineutilities/returns/gst_offline_tool.zip (downloaded
-  2026-12-12; its SHA-256 matched the one [W1] publishes), file
-  `GSTR1_Excel_Workbook_Template_V2.2.xlsx`: the worksheet `exp` opens with a summary block
+  2026-12-12; SHA-256
+  f0a7d6f66bf71b30e9ecd045a664dda428c8fac239f51127d656e6faac60e312, the value [W1] publishes),
+  file `GSTR1_Excel_Workbook_Template_V2.2.xlsx` (SHA-256
+  425084547928a31eab53123b9247bad9ded1ee421fbc9202d009260e5d9b18e5; 7,027,516 bytes): the worksheet `exp` opens with a summary block
   ("Summary For EXP(6)", then "No. of Invoices", "Total Invoice Value", "No. of Shipping Bill",
   "Total Taxable Value" and a row of totals) and its header row 4 is "Export Type", "Invoice
   Number", "Invoice date", "Invoice Value", "Port Code", "Shipping Bill Number", "Shipping Bill
@@ -25,7 +27,8 @@ Sources read 2026-12-12 (official only):
 Derived, not stated on a page: TODO(verify): that the offline tool computes the integrated tax of
 a row as taxable value x rate / 100 (the IGST used here; the matcher's tolerance absorbs rounding)
 and that an export without payment carries no IGST whatever its rate. The help sheet also lists an
-"Applicable % of Tax Rate" (65 %) column the V2.2 `exp` header doesn't have: it is ignored.
+"Applicable % of Tax Rate" (65 %) column the V2.2 `exp` header doesn't have: like any other
+unknown column it is accepted with a warning and not read.
 
 Pure: rows in, lines out; no file library, database, network or clock.
 """
@@ -39,6 +42,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 
 from app.packs.in_.gstr1 import (
+    _MAX_AMOUNT,
+    BAD_AMOUNT,
     BAD_EXPORT_TYPE,
     BAD_INVOICE,
     MAX_LINES,
@@ -59,6 +64,8 @@ OFFLINE_TOOL_ZIP: Final = (
 )
 
 HEADER_SEARCH_ROWS: Final = 10  # the header is the first matching row among these
+UNKNOWN_COLUMN: Final = "the exp worksheet's column {name!r} isn't read"
+_RATE_MAX: Final = Decimal(100)
 NOT_GSTR1_WORKBOOK: Final = (
     "its exp worksheet has no Table 6A header row (Export Type, Invoice Number, Taxable Value)"
 )
@@ -107,18 +114,22 @@ def _norm(cell: str | None) -> str:
     return " ".join(cell.split()).casefold() if cell else ""
 
 
-def _header(rows: Sequence[Sequence[str | None]]) -> tuple[int, dict[str, int]]:
-    """The header row's index and the column of each known header text (first occurrence)."""
+def _header(rows: Sequence[Sequence[str | None]]) -> tuple[int, dict[str, int], list[str]]:
+    """The header row's index, the column of each known header text (first occurrence) and the
+    header texts that aren't read (an unknown column is accepted with a warning)."""
     for at, row in enumerate(rows[:HEADER_SEARCH_ROWS]):
         texts = [_norm(c) for c in row]
         if EXPORT_TYPE in texts and INVOICE_NUMBER in texts:
             columns: dict[str, int] = {}
+            unknown: list[str] = []
             for i, t in enumerate(texts):
                 if t in _COLUMNS and t not in columns:
                     columns[t] = i
+                elif t:
+                    unknown.append(" ".join((row[i] or "").split()))
             if any(r not in columns for r in _REQUIRED):
                 break
-            return at, columns
+            return at, columns, unknown
     raise TaxReturnFormatError("not_gstr1_workbook", NOT_GSTR1_WORKBOOK)
 
 
@@ -145,13 +156,23 @@ def _date(value: str | None) -> date | None:
 
 
 def _rate(value: str | None) -> Decimal | None:
+    """A tax rate in per cent: 0 to 100 (a trailing "%" is allowed); else `bad_amount`."""
     text = value.strip().removesuffix("%").strip() if value is not None else None
-    return _amount(text) if text else None
+    rate = _amount(text) if text else None
+    if rate is not None and rate > _RATE_MAX:
+        raise TaxReturnFormatError("bad_amount", BAD_AMOUNT)
+    return rate
 
 
 def _sum(values: list[Decimal | None]) -> Decimal | None:
+    """The sum of the known values; a sum that doesn't fit NUMERIC(18,4) is `bad_amount`."""
     known = [v for v in values if v is not None]
-    return sum(known, Decimal(0)) if known else None
+    if not known:
+        return None
+    total = sum(known, Decimal(0))
+    if total >= _MAX_AMOUNT:
+        raise TaxReturnFormatError("bad_amount", BAD_AMOUNT)
+    return total
 
 
 class _Invoice:
@@ -191,7 +212,7 @@ def parse_gstr1_workbook(
 ) -> TaxReturnParsed:
     """One line per export invoice of the `exp` worksheet's rows, in order of first appearance;
     the header is the one the person chose (the workbook has none)."""
-    at, columns = _header(rows)
+    at, columns, unknown = _header(rows)
 
     def cell(row: Sequence[str | None], name: str) -> str | None:
         i = columns.get(name)
@@ -237,7 +258,11 @@ def parse_gstr1_workbook(
                 cess_amount=_sum(inv.cess),
             )
         )
-    return TaxReturnParsed(header=header, lines=tuple(lines))
+    return TaxReturnParsed(
+        header=header,
+        lines=tuple(lines),
+        warnings=tuple(UNKNOWN_COLUMN.format(name=name) for name in unknown),
+    )
 
 
 __all__ = ["OFFLINE_TOOL_PAGE", "OFFLINE_TOOL_ZIP", "parse_gstr1_workbook"]
