@@ -151,3 +151,52 @@ def read_table(
         return _read_csv(data, max_rows=max_rows, max_columns=max_columns)
     # .xls (binary), .xlsm (macros) and anything else are refused.
     raise TabularError("unsupported_type")
+
+
+# --- #882 one worksheet by name (the GSTR-1 offline tool's `exp`)
+# Rows scanned at most, blank ones included: a real template pre-formats ~20,000 empty rows.
+SCAN_ROWS_MAX = 100_000
+
+
+def read_sheet_rows(
+    data: bytes, sheet: str, *, max_rows: int, max_columns: int
+) -> list[list[str | None]] | None:
+    """The cell texts (`cell_text`) of the worksheet named `sheet` (case-insensitive, trimmed), top to
+    bottom, at most `max_rows` rows of `max_columns` cells; None when the workbook has no such sheet.
+    Raises TabularError("unreadable") for a file openpyxl can't open, ("too_many_rows") past the cap.
+
+    Blank rows don't count towards the cap; trailing blank rows are dropped."""
+    from openpyxl import load_workbook
+
+    try:
+        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as exc:  # corrupt zip, not a workbook, malformed XML: never a 500
+        raise TabularError("unreadable") from exc
+    try:
+        wanted = sheet.strip().casefold()
+        name = next((n for n in workbook.sheetnames if n.strip().casefold() == wanted), None)
+        if name is None:
+            return None
+        raw: list[list[str | None]] = []
+        filled = 0
+        scanned = 0
+        try:
+            for row in workbook[name].iter_rows(values_only=True):
+                scanned += 1
+                if scanned > SCAN_ROWS_MAX:
+                    raise TabularError("too_many_rows", limit=max_rows)
+                cells = [cell_text(v) for v in row[:max_columns]]
+                raw.append(cells)
+                if any(c is not None for c in cells):
+                    filled += 1
+                    if filled > max_rows:
+                        raise TabularError("too_many_rows", limit=max_rows)
+        except TabularError:
+            raise
+        except Exception as exc:  # a malformed sheet part read lazily in read-only mode
+            raise TabularError("unreadable") from exc
+    finally:
+        workbook.close()
+    while raw and not any(c is not None for c in raw[-1]):
+        raw.pop()
+    return raw

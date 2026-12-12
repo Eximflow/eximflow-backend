@@ -25,6 +25,9 @@ the portal and the offline tool exchange; the keys below (`gstin`, `fp`, `exp[].
 orchestrator's spec. TODO(verify): the GSTR-1 JSON key names and which of `exp_typ` / `ex_tp`
 the portal emits today, against a real download.
 
+The offline tool's Excel workbook (#882) is a second format of the same return: its `exp`
+worksheet is parsed by `app/packs/in_/gstr1_workbook.py` (sources there).
+
 Not compared and left out of the hints: the GSTIN on the shipping bill (SB003; the declaration
 facts don't hold it).
 
@@ -259,6 +262,13 @@ def parse_gstr1(data: bytes) -> TaxReturnParsed:
     )
 
 
+# --- #882 offline-tool workbook: imported here, after the helpers it reuses are defined.
+from app.packs.in_.gstr1_workbook import (  # noqa: E402
+    OFFLINE_TOOL_PAGE,
+    OFFLINE_TOOL_ZIP,
+    parse_gstr1_workbook,
+)
+
 IN_GSTR1: Final = TaxReturnKind(
     code="IN_GSTR1",
     name="GSTR-1 (Table 6A exports)",
@@ -272,14 +282,22 @@ IN_GSTR1: Final = TaxReturnKind(
     # `app/packs/in_/customs.py::_sb_facts` (#703): IGST paid on the shipping bill and its amount.
     tax_paid_fact="igst_paid",
     tax_amount_fact="igst_amount",
+    workbook_sheet="exp",  # --- #882
+    parse_workbook=parse_gstr1_workbook,  # --- #882
     provenance=to_verify(
         GSTR1_MANUAL,
         IGST_REFUND_CODES,
+        OFFLINE_TOOL_PAGE,
+        OFFLINE_TOOL_ZIP,
         what=(
             "GSTN publishes no schema of the GSTR-1 JSON: confirm the key names (gstin, fp, "
             "exp, exp_typ or ex_tp, inv, inum, idt, val, sbpcode, sbnum, sbdt, itms, txval, "
             "iamt, csamt) against a real portal download, and the refund error codes for a "
-            "shipping bill date or port code mismatch."
+            "shipping bill date or port code mismatch. The offline tool's Excel workbook (#882): "
+            "worksheet exp, a summary block then the header Export Type, Invoice Number, "
+            "Invoice date, Invoice Value, Port Code, Shipping Bill Number, Shipping Bill Date, "
+            "Rate, Taxable Value, Cess Amount, one row per invoice and rate, no IGST column "
+            "(IGST derived as taxable value x rate / 100), no GSTIN or period in the workbook."
         ),
     ),
 )

@@ -42,13 +42,19 @@ async def upload_tax_return(
     response: Response,
     kind_code: Annotated[str, Form(min_length=1, max_length=48)],
     file: Annotated[UploadFile, File()],
+    # --- #882: the GSTIN and period of an offline-tool workbook (a JSON carries its own)
+    tax_id: Annotated[str | None, Form(min_length=1, max_length=32)] = None,
+    period: Annotated[str | None, Form(pattern=PERIOD)] = None,
     service: TaxReturnService = Depends(get_tax_return_service),
 ) -> TaxReturnUploadRead:
     """Store the return's export lines as the new version for its tax id and period (the
     previous version is kept, superseded). The same file as the current version: 200 with it,
-    nothing stored. Nothing is filed anywhere."""
+    nothing stored. Nothing is filed anywhere. An offline-tool Excel workbook needs `tax_id` and
+    `period` (it has neither); a JSON sent with them must agree with its own."""
     data = await file.read(MAX_BYTES + 1)
-    upload, created = await service.upload(kind_code, file.filename or "upload", data)
+    upload, created = await service.upload(
+        kind_code, file.filename or "upload", data, tax_id=tax_id, period=period
+    )
     if not created:
         response.status_code = status.HTTP_200_OK
     return upload
