@@ -481,7 +481,7 @@ async def test_an_order_without_shipments_hides_costs_without_cost_visibility(
     read = await order_margin(client, w.order_id, who)
     assert read["amounts_visible"] is False
     assert all(x["costed"] is None and x["actual"] is None for x in read["lines"])
-    assert "250" not in str(read)
+    assert Decimal("250") not in _amount_leaves(read)  # not a substring test: ids can contain "250"
 
 
 async def test_the_order_margin_queries_grow_by_a_constant_per_shipment(
@@ -585,3 +585,17 @@ def test_ac8_openapi(app: FastAPI) -> None:
         ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         assert ref.endswith("/MarginRead")
     assert date(2026, 12, 10) == NOW.date()
+
+
+def _amount_leaves(value: object) -> set[Decimal]:
+    """Every leaf of a JSON body that parses as a number (ids, dates and words are skipped)."""
+    if isinstance(value, dict):
+        return set().union(*(_amount_leaves(v) for v in value.values()))
+    if isinstance(value, list):
+        return set().union(*(_amount_leaves(v) for v in value))
+    if isinstance(value, bool) or value is None:
+        return set()
+    try:
+        return {Decimal(str(value))}
+    except ArithmeticError:
+        return set()
