@@ -980,6 +980,77 @@ RULES["accounting.needs_reconnect"] = accounting_needs_reconnect
 # --- end #329
 
 
+# --- #893 report schedule alerts
+async def report_schedule_paused(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A schedule was paused because its creator lost access: the people who manage the
+    workspace are told. A person pausing it by hand has another reason and tells nobody."""
+    from app.core.copy.report_schedule_alerts import REPORT_SCHEDULE_ALERTS
+
+    payload = event.payload
+    if payload.get("reason") != "creator_no_access" or event.subject_id is None:
+        return []
+    managers = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.REPORT_SCHEDULE_PROBLEM,
+            [m.user_id for m in managers],
+            "report_schedule",
+            event.subject_id,
+            key=f"report_schedule_paused:{event.id}",
+            params={
+                "name": str(payload.get("name") or ""),
+                "why": REPORT_SCHEDULE_ALERTS["paused_no_access"],
+            },
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+async def report_schedule_failing(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """The third scheduled run in a row failed (the runner counts): the workspace's managers and
+    the schedule's creator are told, once. Manual runs and runs refused for lost access (the
+    pause notice covers those) never alert."""
+    from app.core.copy.report_schedule_alerts import REPORT_SCHEDULE_ALERTS
+    from app.services.report_schedule_runner import FAILURES_BEFORE_ALERT
+
+    payload = event.payload
+    error = str(payload.get("error") or "")
+    if (
+        event.subject_id is None
+        or payload.get("trigger") != "schedule"
+        or payload.get("consecutive_failures") != FAILURES_BEFORE_ALERT
+        or error == "creator_no_access"
+    ):
+        return []
+    managers = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    creator = _uuid(payload.get("created_by"))
+    recipients = list(
+        dict.fromkeys([*(m.user_id for m in managers), *([creator] if creator else [])])
+    )
+    label = REPORT_SCHEDULE_ALERTS.get(f"error_{error}", error)
+    return [
+        Draft(
+            NotificationKind.REPORT_SCHEDULE_PROBLEM,
+            recipients,
+            "report_schedule",
+            event.subject_id,
+            key=f"report_schedule_failing:{event.subject_id}:{payload.get('run_id')}",
+            params={
+                "name": str(payload.get("name") or ""),
+                "why": REPORT_SCHEDULE_ALERTS["failing"].format(
+                    count=FAILURES_BEFORE_ALERT, error=label
+                ),
+            },
+            requires=None,
+        )
+    ]
+
+
+RULES["report_schedule.paused"] = report_schedule_paused
+RULES["report_schedule.run_failed"] = report_schedule_failing
+# --- end #893
+
+
 # --- #124 owner WhatsApp: a WhatsApp delivery beside the in-app notifications. The same rules
 # feed `owner_channel_delivery.route_alerts`, registered as its own hook (own savepoint) by
 # `install`, so the API and the workers pick it up wherever notifications are installed.

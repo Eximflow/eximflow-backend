@@ -23,9 +23,9 @@ import tempfile
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from app.clients.pdf.base import PdfRenderer
 from app.clients.storage.base import ObjectStorage
@@ -83,6 +83,15 @@ log = get_logger("report_schedules")
 TIMER_KIND = "report_schedule.run"
 SUBJECT = "report_schedule"
 STORAGE_PREFIX = "report-schedules/"
+
+# --- #893 report schedule alerts and file clean-up
+# Subject of the clean-up timer is the run, never the schedule: `arm_schedule` cancels every
+# pending timer whose subject is the schedule, which would cancel the clean-up on every edit.
+FILE_EXPIRE_KIND = "report_schedule.file_expire"
+RUN_SUBJECT = "report_schedule_run"
+FILE_KEEP_DAYS: Final = 30
+FAILURES_BEFORE_ALERT: Final = 3
+# --- end #893
 
 
 class ScheduleRunError(StrEnum):
@@ -594,6 +603,15 @@ class ReportScheduleRunner:
         )
         if outcome.file is not None:
             await self._email(schedule, run, outcome.file, members, now)
+            await self._uow.timers.schedule(  # --- #893
+                tenant_id=schedule.tenant_id,
+                kind=FILE_EXPIRE_KIND,
+                subject_type=RUN_SUBJECT,
+                subject_id=run.id,
+                due_at=now + timedelta(days=FILE_KEEP_DAYS),
+                payload={"storage_key": outcome.file.storage_key},
+                dedupe_key=f"{FILE_EXPIRE_KIND}:{run.id}",
+            )
 
         before = _run_fields(schedule)
         schedule.last_run_at = now
@@ -668,6 +686,19 @@ class ReportScheduleRunner:
             ScheduleRunStatus.FAILED: "run_failed",
         }[status]
         audit_key = f"audit_{event}"
+        payload: dict[str, Any] = {
+            "run_id": str(run.id),
+            "trigger": run.trigger,
+            "status": run.status,
+            "error": run.error,
+            "recipient_count": run.recipient_count,
+        }
+        if status is ScheduleRunStatus.FAILED:  # --- #893 what the alert rule needs
+            payload.update(
+                consecutive_failures=await self._consecutive_failures(schedule, run),
+                created_by=str(schedule.created_by) if schedule.created_by else None,
+                name=schedule.name,
+            )
         if run.error == ScheduleRunError.DASHBOARD_UNAVAILABLE.value:  # --- #892
             summary = REPORT_SCHEDULE_DASHBOARDS["audit_run_failed_dashboard"].format(
                 name=schedule.name, error=run.error
@@ -691,14 +722,29 @@ class ReportScheduleRunner:
             type=f"report_schedule.{event}",
             subject_type=SUBJECT,
             subject_id=schedule.id,
-            payload={
-                "run_id": str(run.id),
-                "trigger": run.trigger,
-                "status": run.status,
-                "error": run.error,
-                "recipient_count": run.recipient_count,
-            },
+            payload=payload,
         )
+
+    async def _consecutive_failures(self, schedule: ReportSchedule, run: ReportScheduleRun) -> int:
+        """How many of the schedule's latest scheduled runs (this one included) failed in a row,
+        at most `FAILURES_BEFORE_ALERT + 1` (one more than the alert needs, so the 4th failure is
+        told apart from the 3rd); 0 for a manual run."""
+        if run.trigger != ScheduleRunTrigger.SCHEDULE.value:
+            return 0
+        latest = await self._schedules.recent_scheduled_statuses(
+            schedule.id, FAILURES_BEFORE_ALERT + 1
+        )
+        count = 0
+        for status, error in latest:
+            # A success or a pause for lost access ends the streak: counting restarts after a
+            # resume.
+            if (
+                status != ScheduleRunStatus.FAILED.value
+                or error == ScheduleRunError.CREATOR_NO_ACCESS.value
+            ):
+                break
+            count += 1
+        return count
 
     async def _record_pause(self, schedule: ReportSchedule, before: dict[str, Any]) -> None:
         """The creator lost access: the schedule is paused (an admin's alert is a follow-up)."""
@@ -796,5 +842,25 @@ async def handle_report_schedule_run(ctx: TenantContext, uow: UnitOfWork, job: T
     await runner.run_slot(schedule_id, scheduled_for, attempts=job.attempts)
 
 
+# --- #893 report schedule alerts and file clean-up
+async def handle_report_schedule_file_expire(
+    ctx: TenantContext, uow: UnitOfWork, job: TimerJob
+) -> None:
+    """`report_schedule.file_expire`: delete the run's stored file (twice is harmless; no row
+    changes). A key outside `report-schedules/` is refused: a tampered payload must not delete
+    another file."""
+    key = job.payload.get("storage_key")
+    if not isinstance(key, str) or not key.startswith(STORAGE_PREFIX):
+        log.warning("report_schedule_file_expire_bad_key", timer_id=str(job.id))
+        return
+    from app.clients.storage.factory import get_storage
+
+    await get_storage().delete(ctx, [key])
+
+
+# --- end #893
+
+
 def register_report_schedule_timers(registry: TimerHandlerRegistry) -> None:
     registry.register(TIMER_KIND, handle_report_schedule_run)
+    registry.register(FILE_EXPIRE_KIND, handle_report_schedule_file_expire)  # --- #893

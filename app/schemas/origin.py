@@ -175,6 +175,9 @@ class OriginAgreementRead(BaseModel):
     # Per-party entry into force (null = not in force for that party); unlisted parties use
     # `effective_from`.
     party_entry_into_force: dict[str, date | None]
+    # Entry into force between two parties ("GB-JP"; null = not in force between them);
+    # checked before the per-party dates.
+    pair_entry_into_force: dict[str, date | None]
     # The HS edition the agreement's rules are written in (#943); worksheet codes are HS 2022,
     # and one amended since this edition is refused (422 `origin_hs_edition_changed`).
     hs_edition: HsEdition

@@ -42,6 +42,8 @@ class NotificationKind(StrEnum):
     ENQUIRY_ASSIGNED = "enquiry_assigned"
     # --- #651 alerts feed: an alert was assigned to you (in-app; email off by default).
     ALERT_ASSIGNED = "alert_assigned"
+    # --- #893 report schedule alerts: paused because the creator lost access, or failing (in-app; email on by default)
+    REPORT_SCHEDULE_PROBLEM = "report_schedule_problem"
 
 
 class NotificationChannel(StrEnum):
@@ -189,3 +191,15 @@ EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.ENQUIRY_ASSIGN
 # recipient (`subject_id` = `report_schedule_runs.id`, payload `user_id`), ADR 0076 amendment 2.
 REPORT_SCHEDULE_RUN_EMAIL_SUBJECT = "report_schedule_run"
 # --- end #890
+
+# --- #893 report schedule alerts
+EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.REPORT_SCHEDULE_PROBLEM})
+# --- end #893
+
+# --- #891 outside recipients
+# Outbox kind for one report schedule run emailed to one outside address through the workspace's
+# connected mailbox, under the schedule's standing approval (ADR 0393, ADR 0076 amendment 3).
+REPORT_SCHEDULE_EXTERNAL_EMAIL_KIND = "report_schedule.external_email"
+# The document type of a run's file sent to outside recipients (attached as a document, ADR 0108).
+REPORT_EXPORT_DOCUMENT_TYPE = "REPORT_EXPORT"
+# --- end #891

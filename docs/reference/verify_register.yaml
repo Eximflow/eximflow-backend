@@ -5788,6 +5788,19 @@ items:
     anchors:
       - {path: app/packs/in_/gstr1.py, text: "the refund error a shipping bill date or port code mismatch causes"}
   # --- end #864
+  # --- #882 GSTR-1 offline-tool workbook
+  - id: IN-GSTR1-WORKBOOK
+    country: IN
+    topic: "GSTR-1 offline-tool workbook: Table 6A sheet and columns"
+    assumed: "The returns offline tool's GSTR-1 Excel workbook holds Table 6A exports on the worksheet `exp`: a summary block, then the header row Export Type (WPAY/WOPAY), Invoice Number, Invoice date (DD-MMM-YYYY), Invoice Value, Port Code, Shipping Bill Number, Shipping Bill Date, Rate (the integrated tax rate), Taxable Value, Cess Amount; one row per invoice and rate; no IGST column, so IGST is derived as taxable value x rate / 100 (none for WOPAY); the workbook holds no GSTIN or tax period (chosen on upload)."
+    used_in: IGST refund pre-check upload (IN_GSTR1, INC-04)
+    why: A wrong sheet name or header refuses a real workbook; a wrong IGST derivation shows a false IGST mismatch, or hides a real one, on the claims the refund depends on.
+    source: "GST portal Downloads > Offline Tools > Returns Offline Tool (https://www.gst.gov.in/download/returns), read 2026-12-12: V3.2.4 bundles the GSTR-1 Excel workbook template. The tool's zip (https://tutorial.gst.gov.in/offlineutilities/returns/gst_offline_tool.zip, downloaded 2026-12-12, SHA-256 f0a7d6f66bf71b30e9ecd045a664dda428c8fac239f51127d656e6faac60e312, the published value), GSTR1_Excel_Workbook_Template_V2.2.xlsx (SHA-256 425084547928a31eab53123b9247bad9ded1ee421fbc9202d009260e5d9b18e5): sheet exp, summary rows 1-3, header row 4 as assumed, no IGST/GSTIN/period cells; its Help Instruction sheet gives WPAY/WOPAY, DD-MMM-YYYY and 'Rate: Enter the applicable integrated tax rate'; Section_wise_CSV_files/GSTR1/exp.csv repeats an invoice per rate. Not stated anywhere: how the tool computes IGST from the rate, and whether WOPAY rows carry IGST; the help sheet's 'Applicable % of Tax Rate' (65%) column is not in the V2.2 header; any unknown column is accepted with a warning and not read. The empty V2.2 template is about 6.7 MiB (workbook uploads allow 25 MiB)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_return:IN_GSTR1"}
+      - {path: app/packs/in_/gstr1_workbook.py, text: "that the offline tool computes the integrated tax of"}
+  # --- end #882
   # --- #867 tax refund claims
   - id: IN-GST-RFD01-ZERO-RATED
     country: IN

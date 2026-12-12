@@ -125,6 +125,13 @@ def _chapters(value: object) -> object:
     return out
 
 
+def _pair_norm(key: str) -> str:
+    """`jp-gb` -> `GB-JP`; a key that isn't two codes joined by `-` is only upper-cased (the
+    agreement check refuses it)."""
+    codes = [c.strip() for c in key.strip().upper().split("-")]
+    return "-".join(sorted(codes)) if len(codes) == 2 else key.strip().upper()
+
+
 def expand(codes: list[str]) -> frozenset[str]:
     """Countries named directly plus the members of every region named (`EU` -> its states)."""
     out: set[str] = set()
@@ -173,6 +180,9 @@ class Agreement(_Frozen):
     # Per-party entry into force (alpha-2 countries of `parties`); null = not in force for that
     # party. A party not listed uses `effective_from`.
     party_entry_into_force: dict[str, date | None] = Field(default_factory=dict)
+    # Entry into force between two parties (#941), keyed "AA-BB" (alpha-2 party countries,
+    # alphabetical); null = not in force between them. Checked before the per-party dates.
+    pair_entry_into_force: dict[str, date | None] = Field(default_factory=dict)
     # The HS edition of `psr` (#943); worksheet codes are HS 2022.
     hs_edition: HsEdition = HsEdition.HS2022
     # HS chapters whose products don't get the value de minimis (#944); the agreement gives them
@@ -230,6 +240,21 @@ class Agreement(_Frozen):
             return {k.strip().upper() if isinstance(k, str) else k: d for k, d in v.items()}
         return v
 
+    @field_validator("pair_entry_into_force", mode="before")
+    @classmethod
+    def _norm_pairs(cls, v: object) -> object:
+        # Normalised here so the same pair written twice (`GB-JP`, `jp-gb`) is caught before the
+        # dict would silently keep only one of them.
+        if not isinstance(v, dict):
+            return v
+        out: dict[object, object] = {}
+        for key, since in v.items():
+            norm = _pair_norm(key) if isinstance(key, str) else key
+            if norm in out:
+                raise ValueError(f"pair repeated {norm}")
+            out[norm] = since
+        return out
+
     @field_validator("parties", "cumulation")
     @classmethod
     def _known(cls, v: list[str]) -> list[str]:
@@ -256,6 +281,18 @@ class Agreement(_Frozen):
                 raise ValueError(
                     f"agreement {self.code}: {country} date {since} is before effective_from"
                 )
+        for pair, since in self.pair_entry_into_force.items():
+            codes = pair.split("-")
+            if (
+                len(codes) != 2
+                or codes[0] == codes[1]
+                or not all(_COUNTRY.fullmatch(c) and c in countries for c in codes)
+            ):
+                raise ValueError(f"agreement {self.code}: {pair} is not a pair of party countries")
+            if since is not None and since < self.effective_from:
+                raise ValueError(
+                    f"agreement {self.code}: pair {pair} date {since} is before effective_from"
+                )
         excluded = set(self.de_minimis_excluded_chapters)
         unchecked = sorted(
             {p[:2] for p in prefixes if p[:2] in TEXTILE_CHAPTERS and p[:2] not in excluded}
@@ -279,6 +316,19 @@ class Agreement(_Frozen):
         if country in self.party_entry_into_force:
             return self.party_entry_into_force[country]
         return self.effective_from
+
+    @staticmethod
+    def pair_key(a: str, b: str) -> str:
+        """`GB-JP` for ("JP", "GB")."""
+        return "-".join(sorted((a.strip().upper(), b.strip().upper())))
+
+    def pair_in_force_from(self, a: str, b: str) -> tuple[bool, date | None]:
+        """(listed, date) for the pair a/b in either order: (True, date or None) when listed,
+        (False, None) when not."""
+        key = self.pair_key(a, b)
+        if key in self.pair_entry_into_force:
+            return True, self.pair_entry_into_force[key]
+        return False, None
 
     @property
     def originating_countries(self) -> frozenset[str]:

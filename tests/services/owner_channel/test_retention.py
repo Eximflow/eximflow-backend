@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from app.core.config import get_settings
+from app.repositories.owner_channel import ErasableLink
 from app.services import owner_channel_erasure
 from app.services.maintenance_service import MaintenanceSettings, PurgeReport
 from app.services.owner_channel_erasure import OwnerChannelErasure
@@ -38,15 +39,27 @@ async def test_ac5_erasure_logs_user_and_count_not_the_number(
     class FakeRepo:
         def __init__(self, _db: object) -> None: ...
 
-        async def blank_for_user(self, user_id: uuid.UUID, at: datetime) -> int:
+        async def revoke_for_user(self, user_id: uuid.UUID, at: datetime) -> None:
             seen.update(user_id=user_id, at=at)
+
+        async def holding_for_user(self, user_id: uuid.UUID) -> list[ErasableLink]:
+            return [ErasableLink(uuid.uuid4(), user_id, "+971501234567")]
+
+        async def blank_ids(self, ids: list[uuid.UUID], at: datetime) -> int:
             return 2
+
+    class FakeMemberships:
+        def __init__(self, _db: object) -> None: ...
+
+        async def workspaces_for_user(self, user_id: uuid.UUID) -> list[object]:
+            return []
 
     @asynccontextmanager
     async def fake_session(_sessions: object) -> AsyncIterator[object]:
         yield object()
 
     monkeypatch.setattr(owner_channel_erasure, "UserChannelRepository", FakeRepo)
+    monkeypatch.setattr(owner_channel_erasure, "MembershipRepository", FakeMemberships)
     monkeypatch.setattr(owner_channel_erasure, "system_session", fake_session)
     # Record on the module's own logger: structlog caches loggers on first use, so
     # capture_logs() misses events when another test already used this logger (train V).

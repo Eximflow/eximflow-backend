@@ -136,3 +136,58 @@ Supersedes the Part-1 limits bullet about dashboards: a run of a dashboard targe
   runs of characters other than `a-z0-9` replaced by `-`, trimmed, at most 40 characters,
   `dashboard` when empty. The date is today in the cadence's zone.
 - The email, audit and events are those of a report run; the email footer names the schedule.
+
+## Alerts and clean-up (#893)
+
+<!-- --- #893 report schedule alerts -->
+- **Two notices, one kind** (`report_schedule_problem`, in-app, email on by default, push off),
+  produced by the event-hook rules (ADR 0076). A schedule **paused because its creator lost
+  access** (`report_schedule.paused`, reason `creator_no_access`) tells every `settings:manage`
+  member. A schedule whose **scheduled runs fail three times in a row** tells those members and the
+  schedule's creator (even without `settings:manage`).
+- **Three in a row**: the runner counts the latest `trigger = schedule` runs (one query, at most
+  four rows: one past the threshold, so the 4th failure is told apart from the 3rd) and puts `consecutive_failures`, `created_by` and `name` on the `run_failed` event.
+  The notice goes out once, on the run that makes three; a success, or a run refused for lost access, resets the count (it restarts after a resume). Manual runs
+  count 0 and never alert; runs refused with `creator_no_access` never alert (the pause notice
+  covers them).
+- **Stored files** are deleted 30 days after the run by a timer `report_schedule.file_expire`
+  armed when the run stores its file. Its subject is the **run** (`report_schedule_run`), never the
+  schedule: `arm_schedule` cancels every pending timer whose subject is the schedule, which would
+  cancel the clean-up on every edit. The handler refuses a key outside `report-schedules/`. Files of
+  earlier runs are not back-filled.
+<!-- --- end #893 -->
+
+## Outside recipients (#891)
+
+<!-- --- #891 outside recipients -->
+- **Item kind.** One run to one outside address is one outbox item of kind
+  `report_schedule.external_email` (`subject_type = report_schedule_run`, `subject_id` = the run,
+  `approval_id` = the schedule's standing approval, idempotency key
+  `report_schedule_external:{run_id}:{sha256(lower(address))[:16]}`; payload `to`, `subject`,
+  `body_text`, `summary`, `document_id`, `fingerprint`). It is sent through the workspace's
+  connected mailbox (`MessagingSender`, the same path as approved messages), never by the system
+  mailer nor as `notification.email`, and not as `message.send` (that kind needs a party and its
+  contacts). The run's file is a `REPORT_EXPORT` document (migration 0910,
+  `report_schedule_runs.document_id`), so ADR 0108's attachment rules apply (archived documents
+  and changed bytes are not sent). No new approval per run.
+- **Eight send-time checks**, in the dispatcher's claim transaction under the tenant's RLS; the
+  first failure wins and every failure is final: (1) the payload is complete and the item names
+  an approval (`report_email_malformed`); (2) the run's schedule exists in this workspace
+  (`report_schedule_changed`); (3) it is not archived (`report_schedule_archived`); (4) it is
+  `active` (`report_schedule_changed`); (5) its approval is the item's and is `approved`
+  (`report_schedule_changed`); (6) its current fingerprint equals `approved_fingerprint` and the
+  item's (`report_schedule_changed`); (7) the item's address, lower-cased, is still one of its
+  outside recipients (`recipient_changed`); (8) the run's `document_id` is the item's and the
+  document is not archived (`attachment_not_allowed`). Then the content scanner (only our own
+  link domains allowed: `blocked`). The address always comes from the schedule's recipients: a
+  tampered or stale item can't reach any other address.
+- **A paused schedule never sends outside**, even through "Send now" (members still get theirs,
+  amendment 2 of ADR 0076): pausing is how a person stops mail to a bank or buyer at once, and
+  the approval covers the schedule running, not a schedule someone stopped.
+- **Rate limit** per address (`outbox:{tenant}:email:{address}`, the dispatcher's
+  `rate_limit`/`rate_window_s`): extra items wait (`rate_limited`) as messages do. No quiet hours:
+  the person chose the send time.
+- No post-send hook is registered for `report_schedule` approvals (ADR 0750).
+- **Part 2 (runner)** stores the file as a document, sets `run.document_id`, enqueues the items
+  and replaces the run error `external_not_sent`; until it merges, nothing enqueues this kind.
+<!-- --- end #891 -->
