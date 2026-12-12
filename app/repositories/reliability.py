@@ -293,6 +293,35 @@ class TimerRepository(BaseRepository[Timer]):
             )
         )
 
+    async def mask_item_recipient(
+        self, *, kind: str, subject_type: str, subject_id: uuid.UUID, mask: str
+    ) -> int:
+        """Erasure (#1092): timers of `kind` that hold a held message (`payload.item.to`) get
+        the masked number, and the pending ones are cancelled so the message is never queued."""
+        stmt = (
+            update(Timer)
+            .where(
+                Timer.kind == kind,
+                Timer.subject_type == subject_type,
+                Timer.subject_id == subject_id,
+                Timer.payload["item"].has_key("to"),
+                Timer.payload["item"]["to"].astext.is_distinct_from(mask),
+            )
+            .values(
+                payload=func.jsonb_set(
+                    Timer.payload,
+                    text("'{item,to}'::text[]"),
+                    func.to_jsonb(cast(mask, Text)),
+                ),
+                status=case(
+                    (Timer.status == TimerStatus.PENDING.value, TimerStatus.CANCELLED.value),
+                    else_=Timer.status,
+                ),
+            )
+            .returning(Timer.id)
+        )
+        return len((await self.db.execute(stmt)).all())
+
     async def cancel_for_subject(self, subject_type: str, subject_id: uuid.UUID) -> int:
         stmt = (
             update(Timer)

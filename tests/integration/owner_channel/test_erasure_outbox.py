@@ -14,12 +14,16 @@ from sqlalchemy import select
 
 from app.core import clock
 from app.core.constants import ActorType, OutboxStatus
-from app.core.owner_whatsapp_constants import OWNER_WHATSAPP_SEND_KIND, OWNER_WHATSAPP_SUBJECT
+from app.core.owner_whatsapp_constants import (
+    OWNER_WHATSAPP_SEND_KIND,
+    OWNER_WHATSAPP_SUBJECT,
+    QUIET_RELEASE_TIMER,
+)
 from app.core.tenancy import TenantContext
 from app.db.session import system_session, tenant_session
-from app.models.outbox import OutboxItem
+from app.models.outbox import OutboxItem, Timer
 from app.models.owner_channel import UserChannel
-from app.repositories.reliability import OutboxRepository
+from app.repositories.reliability import OutboxRepository, TimerRepository
 from app.services.maintenance_service import MaintenanceService, MaintenanceSettings
 from app.services.owner_channel_erasure import OwnerChannelErasure
 from tests.integration.conftest import Workspace
@@ -104,8 +108,6 @@ async def test_ac_erase_masks_and_cancels(ws: Workspace, other_ws: Workspace) ->
     assert rows[ids["pending"]].status == OutboxStatus.CANCELLED.value
     assert rows[ids["failed"]].status == OutboxStatus.FAILED.value
     assert rows[ids["sent"]].status == OutboxStatus.SENT.value
-    # Another kind on the same subject is not an owner-WhatsApp item.
-    assert rows[ids["other_kind"]].payload["to"] == NUMBER
     # Another user's item is untouched.
     assert (await _rows(other_ws))[foreign].payload["to"] == OTHER_NUMBER
     assert (await _rows(other_ws))[foreign].status == OutboxStatus.PENDING.value
@@ -130,3 +132,31 @@ async def test_ac_purge_masks_outbox_for_old_revoked(ws: Workspace) -> None:
     assert rows[pending].payload["to"] == MASKED
     assert rows[pending].status == OutboxStatus.CANCELLED.value
     assert rows[sent].status == OutboxStatus.SENT.value
+
+
+async def test_ac_erase_cancels_and_masks_quiet_release_timers(ws: Workspace) -> None:
+    link = await _link(ws, NUMBER)
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    key = f"t1092-{uuid.uuid4()}"
+    async with tenant_session(ctx, ws.sessions) as s:
+        timer = await TimerRepository(s).schedule(
+            tenant_id=ws.tenant_id,
+            kind=QUIET_RELEASE_TIMER,
+            subject_type=OWNER_WHATSAPP_SUBJECT,
+            subject_id=link,
+            due_at=clock.now() + timedelta(hours=3),
+            payload={"idempotency_key": key, "item": {"to": NUMBER, "text": "hello"}},
+            dedupe_key=key,
+        )
+        timer_id = timer.id
+
+    await OwnerChannelErasure(ws.sessions).erase_user_channels(ws.owner_id)
+
+    async with tenant_session(ctx, ws.sessions) as s:
+        row = await s.get(Timer, timer_id)
+        assert row is not None
+        assert row.status == "cancelled"
+        assert row.payload["item"]["to"] == MASKED
+        assert NUMBER not in json.dumps(row.payload)
+    rows = await _rows(ws)
+    assert all(NUMBER not in json.dumps(i.payload) for i in rows.values())

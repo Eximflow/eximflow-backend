@@ -20,12 +20,16 @@ from datetime import datetime
 from app.core import clock
 from app.core.constants import ActorType
 from app.core.logging import get_logger
-from app.core.owner_whatsapp_constants import OWNER_WHATSAPP_SEND_KIND, OWNER_WHATSAPP_SUBJECT
+from app.core.owner_whatsapp_constants import (
+    OWNER_WHATSAPP_SEND_KIND,
+    OWNER_WHATSAPP_SUBJECT,
+    QUIET_RELEASE_TIMER,
+)
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.membership import MembershipRepository
 from app.repositories.owner_channel import ErasableLink, UserChannelRepository
-from app.repositories.reliability import OutboxRepository
+from app.repositories.reliability import OutboxRepository, TimerRepository
 from app.services.owner_channel_service import mask_address
 
 log = get_logger("owner_channel")
@@ -71,7 +75,15 @@ class OwnerChannelErasure:
             ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
             async with tenant_session(ctx, self._sessions) as s:
                 outbox = OutboxRepository(s)
+                timers = TimerRepository(s)
                 for link in links:
+                    # Timers first: a held alert must not be queued after the mask.
+                    await timers.mask_item_recipient(
+                        kind=QUIET_RELEASE_TIMER,
+                        subject_type=OWNER_WHATSAPP_SUBJECT,
+                        subject_id=link.id,
+                        mask=mask_address(link.address),
+                    )
                     await outbox.mask_recipient(
                         subject_type=OWNER_WHATSAPP_SUBJECT,
                         subject_id=link.id,
