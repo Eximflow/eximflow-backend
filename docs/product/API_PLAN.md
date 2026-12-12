@@ -378,6 +378,7 @@ Rules added by this plan:
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
 | `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
 | `GET /shipments/{id}/margin` | Profit: revenue, costs, bank charges, realised FX and incentives, costed vs actual in base currency, provisional flag (ADR 0371) | MRG-01, SHP-03i | P1 | main |
+| `GET /shipments/{id}/landed-cost` | Landed cost of an import shipment per line, spread by `basis` value, gross weight (kg) or quantity so lines tie exactly: goods value + duty + non-recoverable tax + chosen freight quote + insurance + broker/port charges in base currency; recoverable import tax apart; `missing`, `unconverted`, `flags`; `finance:read`, 403 `costs_hidden`, 409 `landed_cost_not_import`, 422 `landed_cost_basis_missing` (#103, BM-119) | SHP-23 | P1 | main |
 | `GET /orders/sales-orders/{sales_order_id}/margin` | Profit of a sales order: its shipments' margins plus order-level items (ADR 0371) | MRG-01, SO-02f | P1 | main |
 
 ## 12. Realisation, incentives and licences (M)
