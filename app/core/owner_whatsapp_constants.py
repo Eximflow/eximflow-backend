@@ -43,6 +43,8 @@ OWNER_WHATSAPP_SUBJECT: Final = "user_channel"
 QUIET_RELEASE_TIMER: Final = "owner_whatsapp.quiet_release"
 # Celery task that copies an inbound media file to object storage.
 MEDIA_COPY_TASK: Final = "eximflow.owner_whatsapp.copy_media"
+# --- #1102 owner voice notes: Celery task that stores an audio message as a voice note.
+OWNER_VOICE_NOTE_TASK: Final = "eximflow.owner_whatsapp.store_voice_note"
 
 
 class OwnerWhatsAppPurpose(StrEnum):

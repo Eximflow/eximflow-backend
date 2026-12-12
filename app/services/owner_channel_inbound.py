@@ -39,6 +39,7 @@ from app.core.integration_constants import WebhookEventStatus, WebhookSource
 from app.core.logging import get_logger
 from app.core.owner_whatsapp_constants import (
     MEDIA_COPY_TASK,
+    OWNER_VOICE_NOTE_TASK,
     OWNER_WHATSAPP_SUBJECT,
     InboundKind,
 )
@@ -50,6 +51,17 @@ from app.repositories.owner_channel import OwnerChannelDirectory, UserChannelRep
 from app.services.member_whatsapp.forwards import MEMBER_FORWARD_TASK, is_message  # --- #659
 
 log = get_logger("owner_whatsapp.inbound")
+
+
+def is_audio(event: InboundEvent) -> bool:
+    """A media message whose declared type is audio (#1102). The bytes are sniffed again before
+    anything is stored; the declared type only decides whether to try."""
+    return (
+        event.kind is InboundKind.MEDIA
+        and event.media is not None
+        and event.media.mime_type.lower().startswith("audio/")
+    )
+
 
 SOURCE = WebhookSource.OWNER_WHATSAPP.value
 HANDLED = frozenset(
@@ -171,6 +183,21 @@ class OwnerWhatsAppInbound:
                     queue=TaskQueueName.INGEST,
                 )
             # --- end #659
+            # --- #1102 owner voice notes: an audio message from a live, non-suspended link is
+            # stored as a voice note by a task (the media URL is short-lived; the task fetches it).
+            if is_audio(event) and not (
+                link.suspended_until is not None and link.suspended_until > now
+            ):
+                await self._queue.enqueue(
+                    OWNER_VOICE_NOTE_TASK,
+                    ctx,
+                    {
+                        "event": event.model_dump(mode="json"),
+                        "membership_id": str(member),
+                    },
+                    queue=TaskQueueName.INGEST,
+                )
+            # --- end #1102
             # --- #125 phone approvals: only a button tap can decide (free text never does).
             if event.kind is InboundKind.BUTTON:
                 await self._buttons.handle(
