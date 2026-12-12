@@ -102,8 +102,9 @@ def insert_document(dsn: str) -> uuid.UUID:
     run(
         dsn,
         "INSERT INTO documents (id, tenant_id, lineage_id, document_type_code, source, status,"
-        " storage_key, sha256, mime_type, size_bytes, original_filename) VALUES (:id, :t, :id,"
-        " 'REPORT_EXPORT', 'received', 'issued', :key, :sha, 'text/csv', 10, 'order-book.csv')",
+        " storage_key, sha256, mime_type, size_bytes, original_filename, version, is_current,"
+        " render_status) VALUES (:id, :t, :id, 'REPORT_EXPORT', 'received', 'issued', :key, :sha,"
+        " 'text/csv', 10, 'order-book.csv', 1, true, 'pending')",
         id=doc,
         t=TENANT,
         key=f"documents/{doc}",
