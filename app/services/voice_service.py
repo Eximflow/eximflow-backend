@@ -1415,6 +1415,8 @@ class IncomingVoiceNote:
     party_id: uuid.UUID | None = None
     message_id: uuid.UUID | None = None
     language: str | None = None
+    # A caller that must be idempotent derives the id from its own key (#1102).
+    note_id: uuid.UUID | None = None
 
 
 async def store_incoming_note(
@@ -1444,7 +1446,7 @@ async def store_incoming_note(
     scan = await scanner.scan(note.data, "voice-note")
     if not scan.clean:
         raise FileRejectedError(COPY["rejected"])
-    note_id = new_id()
+    note_id = note.note_id or new_id()
     key = f"voice-notes/{note_id}{_EXTENSIONS[mime]}"
     await storage.put(ctx, key, note.data, mime)
     async with tenant_session(ctx, sessions) as s:

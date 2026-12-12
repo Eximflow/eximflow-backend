@@ -3,34 +3,58 @@
 from __future__ import annotations
 
 import struct
+import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
 from app.clients.owner_whatsapp.base import InboundEvent
 from app.services.owner_channel_inbound import is_audio
-from app.services.owner_voice_notes import estimate_duration_seconds, voice_marker_key
+from app.services.owner_voice_notes import estimate_duration_seconds, voice_note_id
 from app.services.voice_service import MAX_SECONDS
 
 
 def _ogg(granule: int) -> bytes:
     page = b"OggS" + b"\x00\x04" + struct.pack("<q", granule) + b"\x00" * 16
-    return b"OggS" + b"\x00" * 100 + page
+    return b"OggS" + b"\x00" * (granule // 48_000 * 400) + page
 
 
 def test_ogg_duration_comes_from_the_last_page() -> None:
     assert estimate_duration_seconds(_ogg(48_000 * 12)) == Decimal("12.0")
 
 
-def test_other_audio_is_estimated_and_bounded() -> None:
+def test_other_audio_is_estimated_with_a_floor_and_no_cap() -> None:
     assert estimate_duration_seconds(b"ID3" + b"\x00" * 160_000) == Decimal("10.0")
     assert estimate_duration_seconds(b"ID3") == Decimal("0.1")
-    assert estimate_duration_seconds(b"ID3" + b"\x00" * 40_000_000) == MAX_SECONDS
+    # Over the limit: not capped, so store_incoming_note refuses it as too long.
+    assert estimate_duration_seconds(b"ID3" + b"\x00" * 24_000_000) > MAX_SECONDS
     assert estimate_duration_seconds(_ogg(0)) > 0
 
 
-def test_marker_key_is_stable_and_hides_the_id() -> None:
-    assert voice_marker_key("wamid.X") == voice_marker_key("wamid.X")
-    assert "wamid" not in voice_marker_key("wamid.X")
+def test_a_long_ogg_is_not_capped() -> None:
+    big = b"OggS" + b"\x00" * 2_000_000 + _page(48_000 * 7200)
+    assert estimate_duration_seconds(big) == Decimal("7200.0")
+
+
+def _page(granule: int) -> bytes:
+    return b"OggS" + b"\x00\x04" + struct.pack("<q", granule) + b"\x00" * 16
+
+
+def test_oggs_inside_the_audio_is_not_a_page() -> None:
+    # The real last page says 12 s; "OggS" bytes (version != 0) sit after it in the payload.
+    data = b"OggS" + b"\x00" * 6000 + _page(48_000 * 12) + b"xx OggS\x01 junk" + b"\x00" * 40
+    assert estimate_duration_seconds(data) == Decimal("12.0")
+
+
+def test_an_implausible_granule_falls_back_to_the_size() -> None:
+    data = b"OggS" + b"\x00" * 16_000 + _page(48_000 * 10**6)
+    assert estimate_duration_seconds(data) < Decimal(5)
+
+
+def test_note_id_is_derived_from_the_message_id() -> None:
+    t = uuid.uuid4()
+    assert voice_note_id(t, "wamid.X") == voice_note_id(t, "wamid.X")
+    assert voice_note_id(t, "wamid.X") != voice_note_id(t, "wamid.Y")
+    assert voice_note_id(t, "wamid.X") != voice_note_id(uuid.uuid4(), "wamid.X")
 
 
 def _event(kind: str, mime: str | None) -> InboundEvent:

@@ -7,13 +7,15 @@ duplicate delivery or a redelivered task creates nothing new."""
 from __future__ import annotations
 
 import json
+import struct
 import uuid
 from contextlib import AbstractAsyncContextManager
+from datetime import timedelta
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 
 from app.clients.composio.fake import FakeComposioClient
 from app.clients.owner_whatsapp.base import InboundEvent
@@ -21,18 +23,20 @@ from app.clients.owner_whatsapp.fake import FakeOwnerWhatsApp
 from app.clients.queue.fake import FakeTaskQueue
 from app.clients.scanning.fake import FakeScanner
 from app.clients.storage.fake import FakeStorage
+from app.core import clock
 from app.core.ai_features import AIMode
 from app.core.owner_purser_constants import OWNER_PURSER_TASK
 from app.core.owner_whatsapp_constants import OWNER_VOICE_NOTE_TASK
 from app.core.tenancy import TenantContext
-from app.db.session import tenant_session
+from app.db.session import system_session, tenant_session
+from app.models.owner_channel import UserChannel
 from app.models.voice_note import VoiceNote
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.services import owner_purser_service
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_run_service import AIRunService
 from app.services.intake_service import IntakeService
-from app.services.owner_voice_notes import store_owner_voice_note
+from app.services.owner_voice_notes import store_owner_voice_note, voice_note_id
 from app.services.voice_service import TRANSCRIBE_TASK, ProcessOutcome, VoiceProcessor
 from tests.integration.conftest import Workspace
 from tests.integration.owner_channel.test_owner_channel_api import (  # noqa: F401
@@ -213,14 +217,6 @@ async def test_a_suspended_link_is_not_stored(
     owner_whatsapp: FakeOwnerWhatsApp,
     queue: FakeTaskQueue,
 ) -> None:
-    from datetime import timedelta
-
-    from sqlalchemy import update
-
-    from app.core import clock
-    from app.db.session import system_session
-    from app.models.owner_channel import UserChannel
-
     phone = await _linked(client, ws, owner_whatsapp, kinds=["approval_waiting"])
     async with system_session(ws.sessions) as s:
         await s.execute(
@@ -232,3 +228,84 @@ async def test_a_suspended_link_is_not_stored(
     owner_whatsapp.add_media(media_id, OGG, "audio/ogg")
     await _post(client, owner_whatsapp, _audio(phone, f"wamid.{uuid.uuid4().hex}", media_id))
     assert [t for t in queue.enqueued if t.task == OWNER_VOICE_NOTE_TASK] == []
+
+
+async def _queued_audio(
+    client: httpx.AsyncClient, ws: Workspace, fake: FakeOwnerWhatsApp, data: bytes
+) -> str:
+    phone = await _linked(client, ws, fake, kinds=["approval_waiting"])
+    media_id = f"media-{uuid.uuid4().hex[:8]}"
+    fake.add_media(media_id, data, "audio/ogg")
+    await _post(client, fake, _audio(phone, f"wamid.{uuid.uuid4().hex}", media_id))
+    return phone
+
+
+def _long_ogg() -> bytes:
+    # The last Ogg page says 2 hours; the file is small enough to pass the size limit.
+    page = b"OggS" + b"\x00\x04" + struct.pack("<q", 48_000 * 7200) + b"\x00" * 16
+    return b"OggS" + b"\x00" * 2_000_000 + page
+
+
+async def test_a_two_hour_recording_is_refused_as_too_long(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    queue: FakeTaskQueue,
+    storage: FakeStorage,
+) -> None:
+    await _queued_audio(client, ws, owner_whatsapp, _long_ogg())
+    voice_queue = FakeTaskQueue()
+    assert await _run_task(ws, owner_whatsapp, queue, storage, voice_queue) == "refused"
+    assert await _notes(ws) == []
+    assert voice_queue.enqueued == []
+
+
+async def test_a_crash_before_anything_else_cannot_make_a_second_note(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    queue: FakeTaskQueue,
+    storage: FakeStorage,
+) -> None:
+    await _queued_audio(client, ws, owner_whatsapp, OGG)
+    voice_queue = FakeTaskQueue()
+    assert await _run_task(ws, owner_whatsapp, queue, storage, voice_queue) == "stored"
+    # The task died after the commit and is delivered again (nothing else was written): the same
+    # derived id answers duplicate, and a second insert of that id cannot succeed either.
+    assert await _run_task(ws, owner_whatsapp, queue, storage, voice_queue) == "duplicate"
+    [note] = await _notes(ws)
+    [task] = [t for t in queue.enqueued if t.task == OWNER_VOICE_NOTE_TASK]
+    event = InboundEvent.model_validate(task.payload["event"])
+    assert note.id == voice_note_id(ws.tenant_id, event.provider_message_id)
+    assert len(await _notes(ws)) == 1
+
+
+@pytest.mark.parametrize("change", ["revoked", "suspended", "member_disabled", "other_workspace"])
+async def test_the_task_rechecks_the_link_and_membership(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    queue: FakeTaskQueue,
+    storage: FakeStorage,
+    change: str,
+) -> None:
+    phone = await _queued_audio(client, ws, owner_whatsapp, OGG)
+    async with system_session(ws.sessions) as s:
+        if change == "member_disabled":
+            await s.execute(
+                text("UPDATE memberships SET status = 'disabled' WHERE user_id = :u"),
+                {"u": ws.owner_id},
+            )
+        else:
+            values: dict[str, Any] = {
+                "revoked": {"revoked_at": clock.now()},
+                "suspended": {"suspended_until": clock.now() + timedelta(hours=1)},
+                "other_workspace": {"active_tenant_id": uuid.uuid4()},
+            }[change]
+            await s.execute(
+                update(UserChannel).where(UserChannel.address == phone).values(**values)
+            )
+    voice_queue = FakeTaskQueue()
+    assert await _run_task(ws, owner_whatsapp, queue, storage, voice_queue) == "dropped"
+    assert await _notes(ws) == []
+    assert voice_queue.enqueued == []
