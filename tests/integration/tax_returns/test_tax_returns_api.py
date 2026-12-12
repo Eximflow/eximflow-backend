@@ -350,7 +350,7 @@ async def test_upload_errors(client: httpx.AsyncClient, ws: Workspace, code: str
     if code == "tax_return_too_large":
         data = b" " * (5 * 1024 * 1024 + 1)
     elif code == "tax_return_format":
-        data, filename = b"PK\x03\x04" + b"\x00" * 64, "GSTR1_offline.xlsx"
+        data, filename = b"\xd0\xcf\x11\xe0" + b"\x00" * 64, "GSTR1_offline.xls"
     elif code == "tax_return_unreadable":
         data = b"this is not json"
     elif code == "tax_return_kind_unknown":

@@ -160,3 +160,23 @@ each input's weight and a migration) is a follow-up.
   exception; checked, `to_verify` against India's CBIC notification). RCEP, CPTPP, USMCA and
   GB-JP-CEPA are unchanged (not checked; none loads a textile line) until a follow-up adds their
   exclusions.
+
+## Amendment (#941, 2026-12)
+
+An agreement can enter into force between two particular parties on a date of its own (the UK's
+CPTPP accession took effect with JP, MY, CL, NZ, PE, SG and VN before BN, AU, MX and CA).
+
+- **Data.** `Agreement.pair_entry_into_force`, keyed `"AA-BB"`: two distinct alpha-2 party
+  countries (a member of a region party counts; the region code doesn't), normalised on load
+  (upper-case, alphabetical: `jp-gb` -> `GB-JP`). Pairs are symmetric; the same pair written twice
+  ("pair repeated"), a key that isn't two party countries ("is not a pair of party countries") or a
+  date before `effective_from` is refused. `null` = not in force between the two.
+  `GET /origin/agreements` returns the map. No shipped agreement lists a pair yet; CPTPP keeps
+  `GB: 2026-09-01` (fails safe) until the pair data follow-up.
+- **Resolution.** Any pair date makes the trading pair required, like per-party dates (422
+  `origin_trading_parties_required`). When both countries are known and their pair is listed, the
+  pair decides: `null` is 422 `origin_pair_not_in_force` (`details.pair`, normalised;
+  `details.agreement_code`), otherwise the start is `max(effective_from, pair date)` and the two
+  parties' own dates are not consulted. An unlisted pair uses the #739 per-party rule unchanged.
+  Refusal order: price basis, countries are parties, trading parties required, pair not in force,
+  party not in force, not in force (date).
