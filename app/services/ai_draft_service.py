@@ -881,9 +881,17 @@ class AIDraftService:
                 display=match.item.name,
             )
         # What the person typed wins: filled paths are dropped before any resolver reads them.
-        offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
+        # #1093: a line-keyed kind's lines follow the source's order, not the form's rows; their
+        # filled check waits for `_quotation_lines`, which moves each onto the row of its line id.
+        by_key = spec.kind in _QUOTATION_LINE_PATH and Resolver.QUOTATION_LINE in spec.resolvers
+        offers = {
+            p: o
+            for p, o in offers.items()
+            if (by_key and generic(p).startswith("lines.")) or not checks.is_filled(current, p)
+        }
         if Resolver.QUOTATION_LINE in spec.resolvers:
             gaps = self._quotation_lines(spec, loaded, reading, offers, gaps, current)
+            offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if spec.amount_patterns():
             gaps.extend(self._amounts(spec, loaded, offers, current))
         if Resolver.TAX_IDS in spec.resolvers:
@@ -1078,13 +1086,27 @@ class AIDraftService:
         def norm(text: JsonValue) -> str:
             return " ".join(text.split()).casefold() if isinstance(text, str) else ""
 
+        # The person's rows that carry a line id: line id (casefolded) -> row index.
+        rows = checks.lookup(current, "lines")
+        row_count = len(rows) if isinstance(rows, list) else 0
+        keyed: dict[str, int] = {}
+        for i in range(row_count):
+            value = checks.lookup(current, f"lines.{i}.{name}")
+            if isinstance(value, str) and value.strip():
+                keyed.setdefault(value.strip().casefold(), i)
+
+        # The drafted line -> the quotation line it is about. When no row carries a line id the
+        # person's row n is the target row of draft line n, so its product and description inform
+        # the hit as before #1093 (train W). When rows carry line ids the draft's own values only
+        # are used: the person's row at the same index may be another line.
+        by_index = not keyed
+        hits: dict[int, tuple[QuotationLineFacts, float]] = {}
         for n in drafted:
-            target = f"lines.{n}.{name}"
-            if checks.is_filled(current, target):
-                continue
             free = [ln for ln in loaded.quotation_lines if ln.id not in used]
             product = offers.get(f"lines.{n}.product_id")
-            product_id = _uuid(checks.prefer_current(current, offers, f"lines.{n}.product_id"))
+            product_id = _uuid(product.value) if product is not None else None
+            if by_index:
+                product_id = _uuid(checks.prefer_current(current, offers, f"lines.{n}.product_id"))
             hit = (
                 next((ln for ln in free if ln.product_id == product_id), None)
                 if product_id is not None
@@ -1099,17 +1121,51 @@ class AIDraftService:
                     for x in (
                         described.value if described else None,
                         read.value if read else None,
-                        checks.lookup(current, f"lines.{n}.description"),
+                        checks.lookup(current, f"lines.{n}.description") if by_index else None,
                     )
                 }
                 wanted.discard("")
                 hit = next((ln for ln in free if norm(ln.description) in wanted), None)
                 source = described or read
             if hit is None or quotation is None:
-                out.append(Gap(target, "no_quotation_line"))
+                out.append(Gap(f"lines.{n}.{name}", "no_quotation_line"))
                 continue
             used.add(hit.id)
-            conf = source.confidence if source is not None else 1.0
+            hits[n] = (hit, source.confidence if source is not None else 1.0)
+
+        # #1093: the form row of each drafted line: the person's row holding that line id; a line
+        # on no row (or none matched) goes to a new row after theirs. No rows yet: the draft's own
+        # order.
+        target_row: dict[int, int] = {n: n for n in drafted}
+        if row_count:
+            fresh = row_count
+            # No row carries a line id (an older form, or rows typed by hand): keep the draft's
+            # order, as before #1093 (train W).
+            for n in drafted if keyed else ():
+                found = hits.get(n)
+                row = keyed.get(str(found[0].id).casefold()) if found is not None else None
+                if row is None:
+                    row, fresh = fresh, fresh + 1
+                target_row[n] = row
+
+        def moved(path: str) -> str:
+            parts = path.split(".")
+            if parts[0] != "lines" or len(parts) < 3 or not parts[1].isdigit():
+                return path
+            parts[1] = str(target_row.get(int(parts[1]), int(parts[1])))
+            return ".".join(parts)
+
+        moved_offers = {moved(p): o for p, o in offers.items()}
+        for path, o in moved_offers.items():
+            o.path = path
+        offers.clear()
+        offers.update(moved_offers)
+        out = [Gap(moved(g.path), g.reason) for g in out]
+
+        for n, (hit, conf) in hits.items():
+            assert quotation is not None
+            row = target_row[n]
+            target = f"lines.{row}.{name}"
             label = copy.AI_DRAFTS["source_quotation_line"].format(
                 ref=quotation.ref, line_no=hit.line_no
             )
@@ -1120,7 +1176,7 @@ class AIDraftService:
                 target, str(hit.id), "quotation", quotation.id, label, display
             )
             offers[target].confidence = conf
-            desc_path = f"lines.{n}.description"
+            desc_path = f"lines.{row}.description"
             if not checks.is_filled(current, desc_path):
                 offers[desc_path] = self._record_offer(
                     desc_path, hit.description, "quotation", quotation.id, label, hit.description

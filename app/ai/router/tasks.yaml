@@ -557,6 +557,21 @@ tasks:
     cost_ceiling_usd: "0.02"
     allow_bank_details: false
   # --- end #107
+  # --- #130 daily brief: re-words the code-computed facts of a member's morning brief; the
+  # template brief goes when Purser is off, the model fails or a number isn't in the facts.
+  brief_wording:
+    tier: fast
+    feature: purser
+    mode: structured
+    prompt_version: v1
+    output_schema: daily_brief.v1
+    effort: low
+    max_tokens: 1024
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  # --- end #130
 
   onboarding_read:
     # Old documents into proposed masters (#663, ADR 0724). Low-cost first, frontier on escalation;
@@ -721,3 +736,37 @@ tasks:
   #   second_opinion: false
   #   cost_ceiling_usd: "0.30"
   # --- end #127
+  # --- #169 regulatory watch (ADR 0269, plan AG6.2): batch, in the platform workspace, never
+  # billed. Gemini models have no batch adapter yet, so they are skipped (`no_batch_support`).
+  reg_relevance:
+    tier: decide
+    primary: claude-haiku-5-5
+    fallbacks: [gemini-3.5-flash-lite, gpt-6-luna]
+    feature: regulatory_watch
+    mode: batch
+    prompt_version: v1
+    output_schema: reg_relevance.v1
+    temperature: 0
+    effort: low
+    max_tokens: 1024
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  reg_change_extract:
+    # The second opinion is a second batch of this task with `exclude_family=` the first answer's
+    # family (batch tasks have no built-in second opinion); disagreement is shown, not resolved.
+    tier: frontier
+    primary: claude-opus-5-5
+    fallbacks: [gemini-4-carbon, gpt-6.2-astra]
+    feature: regulatory_watch
+    mode: batch
+    prompt_version: v1
+    output_schema: pack_change_proposal.v1
+    effort: medium
+    max_tokens: 4096
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "2.00"
+    allow_bank_details: false
+  # --- end #169

@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from app.api.deps import get_object_storage
 from app.core import tenancy
-from app.core.ai_features import AIFeature
+from app.core.ai_features import PLATFORM_ONLY_FEATURES, AIFeature
 from app.core.config import get_settings
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
@@ -83,7 +83,7 @@ async def test_features_default_on_except_the_drafting_assist(
     body = r.json()
     assert body["enabled"] is True
     assert body["reason"] == "on"
-    assert len(body["features"]) == len(AIFeature)
+    assert len(body["features"]) == len(AIFeature) - len(PLATFORM_ONLY_FEATURES)  # #169
     for f in body["features"]:
         # Connected AI systems stay off until the red-team gate passes (ADR 0268, #138).
         if f["key"] in ("document_drafting", "external_agents", "onboarding_import"):

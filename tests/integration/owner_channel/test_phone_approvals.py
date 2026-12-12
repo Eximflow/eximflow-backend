@@ -76,7 +76,7 @@ def owner_whatsapp(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeOwnerWhatsAp
 @pytest.fixture
 def app(app: FastAPI, owner_whatsapp: FakeOwnerWhatsApp) -> FastAPI:
     app.dependency_overrides[get_owner_whatsapp_port] = lambda: owner_whatsapp
-    app.dependency_overrides[get_queue] = FakeTaskQueue
+    app.dependency_overrides[get_queue] = lambda: FakeTaskQueue()
     app.dependency_overrides[get_object_storage] = FakeStorage
     return app
 

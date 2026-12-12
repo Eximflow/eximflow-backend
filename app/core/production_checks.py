@@ -132,6 +132,10 @@ def _adapters(s: Settings) -> Iterable[ConfigProblem]:
         yield ConfigProblem("PDF_RENDERER", _dev_only(s.pdf_renderer))
     if FAKE_SCREENING_LIST in s.screening_list_codes:
         yield ConfigProblem("SCREENING_LISTS", f"{FAKE_SCREENING_LIST!r} is development/test only")
+    # --- #169 regulatory watch: the scripted page fetcher never reaches a customer cell.
+    if s.web_fetch_provider in DEV_ONLY_VALUES:
+        yield ConfigProblem("WEB_FETCH_PROVIDER", _dev_only(s.web_fetch_provider))
+    # --- end #169
 
 
 # --- #321 shipsgo

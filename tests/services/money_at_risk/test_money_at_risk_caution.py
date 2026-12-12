@@ -118,9 +118,9 @@ def test_kind_wiring() -> None:
     assert source is not None
     assert source.read_permission is Permission.FINANCE_READ
     assert MONEY_KIND_OF[AlertKind.PROCEEDS_CAUTION_RISK] is CAUTION
-    # Last in the enum: the `kinds` totals keep their order, the new kind comes at the end.
-    assert list(MoneyAtRiskKind)[-1] is CAUTION
-    assert list(SuggestedActionCode)[-1] is SuggestedActionCode.CHASE_BUYER_BEFORE_LIMIT
+    # In the enum (its position is not asserted: later kinds are appended after it).
+    assert CAUTION in list(MoneyAtRiskKind)
+    assert SuggestedActionCode.CHASE_BUYER_BEFORE_LIMIT in list(SuggestedActionCode)
     assert MONEY_AT_RISK_KIND_LABELS[CAUTION.value]
     assert MONEY_AT_RISK_ACTION_LABELS["chase_buyer_before_limit"]
     assert {"proceeds_caution_risk", "proceeds_caution_risk_passed"} <= set(
@@ -283,9 +283,9 @@ def test_ac3_response_totals_and_in_grand_total() -> None:
     assert all(k.in_grand_total for k in built.kinds if k.kind is not CAUTION)
     assert kinds[MoneyAtRiskKind.PROCEEDS_DEADLINE].count == 2
     dumped = built.model_dump(mode="json")
-    assert [k["in_grand_total"] for k in dumped["kinds"]] == [True] * (len(MoneyAtRiskKind) - 1) + [
-        False
-    ]
+    assert {k["kind"]: k["in_grand_total"] for k in dumped["kinds"]} == {
+        k.value: k is not CAUTION for k in MoneyAtRiskKind
+    }
 
     # The owner dashboard's figure follows the same rule.
     block = _service().block(parts, Figures("INR", {}))

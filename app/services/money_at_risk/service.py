@@ -122,6 +122,12 @@ from app.services.money_at_risk.refunds_and_charges import (  # --- #672
     resolve_bank_overcharge,
     resolve_refund_held,
 )
+from app.services.money_at_risk.scrip_sales import (  # --- #909
+    SCRIP_SALE_FEED_KIND,
+    collect_scrip_sales_unpaid,
+    resolve_scrip_sale,
+    scrip_expiring_pending,
+)
 from app.services.money_figures import Amount, Figures, listed_rates
 from app.services.money_support import rate_used
 from app.services.owner_dashboard_service import period_start
@@ -157,6 +163,8 @@ RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
     MoneyAtRiskKind.BANK_OVERCHARGE: (BANK_OVERCHARGE_FEED_KIND, collect_bank_overcharges),
     # --- #998 proceeds near the regulator's limit: #885's source, one line per currency (#1058)
     MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.money_lines),
+    # --- #909 overdue unpaid scrip sales: the feed kind only decides who may read them
+    MoneyAtRiskKind.SCRIP_SALE_UNPAID: (SCRIP_SALE_FEED_KIND, collect_scrip_sales_unpaid),
 }
 
 # The feed kind a raw alert carries → the money kind.
@@ -244,8 +252,12 @@ def direct_item(item: DirectItem, today: date) -> RiskItem | None:
     if item.amount <= 0:
         return None
     raw = item.raw
+    key = money_key(item.kind, raw.subject_type, raw.subject_id)
+    # --- #909 one line per sale and currency (the scrip's): the key carries the currency
+    if item.kind is MoneyAtRiskKind.SCRIP_SALE_UNPAID:
+        key = f"{key}:{item.currency}"
     return RiskItem(
-        key=money_key(item.kind, raw.subject_type, raw.subject_id),
+        key=key,
         kind=item.kind,
         raw=raw,
         currency=item.currency,
@@ -331,6 +343,9 @@ def resolution_for(
         return resolve_refund_held(state if subject_type == "incentive_claim" else None)
     if kind is MoneyAtRiskKind.BANK_OVERCHARGE:
         return resolve_bank_overcharge(state)
+    # --- #909 counted once: `recovered` only when the sold scrip never had a `scrip_expiring` row
+    if kind is MoneyAtRiskKind.SCRIP_SALE_UNPAID:
+        return resolve_scrip_sale(state if subject_type == "scrip_sale" else None)
     # --- #998 never lost; its money's recovery is counted once, under `proceeds_deadline`
     if kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:
         return MoneyAtRiskResolution.CLEARED
@@ -534,6 +549,15 @@ async def run_snapshot(
         for row in gone:
             ids_by_type.setdefault(row.subject_type, set()).add(row.subject_id)
         states = await repo.subject_states(ids_by_type)
+        # --- #909 a sold scrip's `scrip_expiring` row stays open while its sale is open
+        gone = [
+            row
+            for row in gone
+            if not (
+                row.kind == MoneyAtRiskKind.SCRIP_EXPIRING.value
+                and scrip_expiring_pending(states.get((row.subject_type, row.subject_id)))
+            )
+        ]
         decided: dict[uuid.UUID, MoneyAtRiskResolution] = {}
         for row in gone:
             decided[row.id] = resolution_for(

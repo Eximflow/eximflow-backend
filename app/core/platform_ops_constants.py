@@ -61,6 +61,10 @@ class OpsAuditAction(StrEnum):
     WORKSPACE_AI_OVERRIDE_SET = "workspace.ai_override_set"
     WORKSPACE_AI_OVERRIDE_CLEARED = "workspace.ai_override_cleared"
     # --- end #716
+    # --- #169 regulatory watch
+    REG_SOURCE_CREATED = "reg_source.created"
+    REG_SOURCE_UPDATED = "reg_source.updated"
+    # --- end #169
 
 
 class OpsAuditTarget(StrEnum):
@@ -72,6 +76,9 @@ class OpsAuditTarget(StrEnum):
     PLATFORM_SETTING = "platform_setting"
     CREDIT_RATE = "credit_rate"
     # --- end #741
+    # --- #169 regulatory watch
+    REG_SOURCE = "reg_source"
+    # --- end #169
 
 
 class RegSourceKind(StrEnum):

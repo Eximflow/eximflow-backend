@@ -157,6 +157,8 @@ class Message(TenantMixin, Base):
     headers: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     risk_flags: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default=list)
     attachment_count: Mapped[int] = mapped_column(default=0)
+    # --- #659 member WhatsApp: the member who brought it in (no FK: `messages` is partitioned).
+    sent_by_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
 
 class MessageKey(UUIDPrimaryKeyMixin, TenantMixin, Base):

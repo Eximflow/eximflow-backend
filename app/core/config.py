@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date  # --- #224 billing tax
 from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
@@ -386,6 +387,8 @@ class Settings(BaseSettings):
     webhook_disable_after_failures: int = 20
     webhook_disable_min_failing_s: int = 24 * 3600
     webhook_delivery_retention_days: int = 30
+    # #1076: a revoked WhatsApp link keeps its number this long, then the hourly purge blanks it.
+    user_channel_revoked_retention_days: int = 30
     # Development/test only: allow webhook targets on private networks and plain http.
     webhook_allow_private_targets: bool = False
     # `http` (httpx) or `fake` (development/test only).
@@ -588,12 +591,35 @@ class Settings(BaseSettings):
     billing_default_plan: str = "early_access"
     billing_past_due_grace_days: int = Field(default=14, ge=0)
     # --- end #187
+    # --- #169 regulatory watch (ADR 0269): the AI side runs in the platform workspace; with it off,
+    # fetching and change detection still run and raise "source changed" items for a person. Off
+    # until its eval gate (`regulatory_extraction`) passes.
+    ai_regulatory_watch_enabled: bool = False
+    # How regulator pages are fetched: `http` (the guarded client) | `fake` (development/test).
+    web_fetch_provider: str = "http"
+    web_fetch_user_agent: str = "EximFlowRegWatch/1.0 (+https://eximflow.online/regwatch)"
+    # Minutes between polls of a submitted regulatory-watch batch.
+    regwatch_collect_delay_minutes: int = Field(default=15, ge=1, le=1440)
+    # --- end #169
     # --- #125 phone approvals (ADR 0210 §7): HMAC key for stored one-time approval button tokens
     # (required outside development and test), and how recent a re-verified second factor must
     # be to decide through a step-up link (Clerk reverification, 5 minutes in ADR 0210 §7).
     approval_token_key: SecretStr | None = None
     phone_step_up_max_age_minutes: int = Field(default=5, ge=1, le=60)
     # --- end #125
+    # --- #224 billing tax (ADR 0437): EximFlow's selling entity, printed on its own tax invoices.
+    # The legal name defaults to a neutral placeholder; production refuses to issue a tax invoice
+    # while it is the placeholder or the GSTIN or LUT reference is empty
+    # (`app.services.billing.tax.assert_seller_complete`).
+    billing_seller_country: str = "IN"
+    billing_seller_legal_name: str = "[Company legal name] Private Limited"
+    billing_seller_gstin: str = ""
+    billing_seller_lut_reference: str = ""
+    # The first day the LUT applies; it covers only the financial year it was furnished for, and
+    # without a current one an export is invoiced with IGST (`app/packs/in_/own_services.py`).
+    billing_seller_lut_valid_from: date | None = None
+    billing_seller_address: str = ""  # multi-line
+    # --- end #224
 
 
 class DcsaCarrierSettings(BaseModel):

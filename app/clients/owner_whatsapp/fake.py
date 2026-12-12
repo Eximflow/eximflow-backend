@@ -8,7 +8,8 @@ with `add_media`. The webhook body it parses is its own normalised JSON:
                    "timestamp": "2026-12-12T10:00:00+00:00"}]}
 
 `type` is `text`, `media` (with `"media": {"id", "mime_type", "filename"?}`), `button` (with
-`"button_id"`) or anything else (`other`).
+`"button_id"`) or anything else (`other`). Optional (#659): `"forwarded": true` for a forwarded
+message and `"caption"` for the text sent with a media file.
 """
 
 from __future__ import annotations
@@ -147,6 +148,9 @@ class FakeOwnerWhatsApp:
                         button_id=(
                             raw.get("button_id") if isinstance(raw.get("button_id"), str) else None
                         ),
+                        # --- #659 member WhatsApp: forwards and media captions.
+                        forwarded=raw.get("forwarded") is True,
+                        caption=raw.get("caption") if isinstance(raw.get("caption"), str) else None,
                     )
                 )
             except (ValidationError, ValueError) as exc:

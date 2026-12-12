@@ -32,7 +32,13 @@ from app.models.fx_contract import FxContract
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.money_at_risk import MoneyAtRiskItem
 from app.models.payments import IncentiveClaim, Invoice, RealisationRecord
-from app.models.scrip import OPEN_SCRIP_STATUSES, Scrip
+from app.models.scrip import (
+    OPEN_SALE_PAYMENT_STATUSES,  # --- #909
+    OPEN_SCRIP_STATUSES,
+    Scrip,
+    ScripMovement,
+    ScripMovementKind,
+)
 from app.models.shipment import Shipment
 
 UNCLAIMED_STATUSES = (IncentiveStatus.ELIGIBLE, IncentiveStatus.BLOCKED)
@@ -86,6 +92,10 @@ class SubjectState:
     # --- #876 receipts: the bank's live answer to the charge dispute
     dispute_outcome: str | None = None
     refunded_amount: Decimal | None = None
+    # --- #909 scrips: a live transfer with an open sale; scrip sales: the scrip was flagged
+    # `scrip_expiring` (a row of that kind exists for the sale's scrip, any resolution)
+    open_sale: bool = False
+    scrip_flagged: bool = False
 
 
 @dataclass(frozen=True)
@@ -349,9 +359,48 @@ async def _claims(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, Sub
 
 
 async def _scrips(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, SubjectState]:
-    stmt = select(Scrip.id, Scrip.status, Scrip.archived_at).where(Scrip.id.in_(ids))
+    # --- #909 a live transfer with an open sale (one EXISTS, still one statement)
+    open_sale = (
+        exists()
+        .where(
+            ScripMovement.scrip_id == Scrip.id,
+            ScripMovement.kind == ScripMovementKind.TRANSFER.value,
+            ScripMovement.reversed_at.is_(None),
+            ScripMovement.payment_status.in_([s.value for s in OPEN_SALE_PAYMENT_STATUSES]),
+        )
+        .correlate(Scrip)
+    )
+    stmt = select(Scrip.id, Scrip.status, Scrip.archived_at, open_sale).where(Scrip.id.in_(ids))
     return {
-        r[0]: SubjectState(status=r[1], archived=r[2] is not None)
+        r[0]: SubjectState(status=r[1], archived=r[2] is not None, open_sale=bool(r[3]))
+        for r in (await db.execute(stmt)).all()
+    }
+
+
+# --- #909 scrip sales: the movement's payment status; archived when the transfer was reversed or
+# the scrip archived; flagged when the scrip has a `scrip_expiring` row (open or resolved)
+async def _scrip_sales(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, SubjectState]:
+    flagged = (
+        exists()
+        .where(
+            MoneyAtRiskItem.kind == "scrip_expiring",
+            MoneyAtRiskItem.subject_type == "scrip",
+            MoneyAtRiskItem.subject_id == ScripMovement.scrip_id,
+        )
+        .correlate(ScripMovement)
+    )
+    stmt = (
+        select(
+            ScripMovement.id,
+            ScripMovement.payment_status,
+            ScripMovement.reversed_at.is_not(None) | Scrip.archived_at.is_not(None),
+            flagged,
+        )
+        .join(Scrip, Scrip.id == ScripMovement.scrip_id)
+        .where(ScripMovement.id.in_(ids))
+    )
+    return {
+        r[0]: SubjectState(status=r[1], archived=bool(r[2]), scrip_flagged=bool(r[3]))
         for r in (await db.execute(stmt)).all()
     }
 
@@ -424,4 +473,5 @@ _READERS = {
     "fx_contract": _forwards,
     "letter_of_credit": _lcs,
     "payment": _payments,  # --- #876
+    "scrip_sale": _scrip_sales,  # --- #909
 }

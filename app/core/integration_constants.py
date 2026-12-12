@@ -51,6 +51,9 @@ class ThreadChannel(StrEnum):
     # --- #138 AG4 wave base: an exchange with a party's AI system (A2A, ADR 0268). Threads and
     # messages only; `Channel` (parties, contacts, compose) does not offer it.
     A2A = "a2a"
+    # --- #659 member WhatsApp: what a member sends the EximFlow number (ADR 0217). Provider
+    # stays `whatsapp`, no connection.
+    WHATSAPP_MEMBER = "whatsapp_member"
 
 
 class MessageDirection(StrEnum):

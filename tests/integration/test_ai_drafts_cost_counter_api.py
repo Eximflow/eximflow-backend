@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
+import pytest
 
 from app.ai.drafts.kinds import CostSheetDraftForm
 from app.clients.llm.fake import FakeLLMProvider
@@ -392,3 +393,90 @@ async def test_ac8_permissions_and_costs(
     r = await client.post(URL, json=answer, headers=no_costs)
     assert r.status_code == 200, r.text
     assert SALES_NO_COSTS["hidden_fields"][0] == {"field_class": "cost"}
+
+
+# ---------------------------------------------------------------- #1093: rows by line id
+
+
+def _single_line_output(kind: str) -> dict[str, Any]:
+    """A quote or reply that covers only the quotation's second line (Glycerine), as draft line 0."""
+    if kind == "cost_sheet":
+        return output(
+            fld("lines.0.product", "Glycerine IP", "Glycerine IP", "text"),
+            fld("lines.0.unit_cost", "760", "USD 760 per MT", "text"),
+        )
+    return output(
+        fld("lines.0.product", "Glycerine", "Glycerine", "text"),
+        fld("lines.0.decision", "counter", "we can take 15 MT at USD 720/MT", "text"),
+        fld("lines.0.counter_unit_price", "720", "USD 720/MT", "text"),
+    )
+
+
+SINGLE_TEXT = {
+    "cost_sheet": "Glycerine IP: USD 760 per MT",
+    "counter_offer": "Glycerine: we can take 15 MT at USD 720/MT",
+}
+LINE_FIELD = {
+    "cost_sheet": ("quotation_line_id", "unit_cost"),
+    "counter_offer": ("line_id", "decision"),
+}
+
+
+async def _by_row(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    fake_llm: FakeLLMProvider,
+    m: Master,
+    kind: str,
+    rows: dict[int, str],
+) -> dict[str, Any]:
+    """Draft the one-line source (quotation line 2) against a form whose rows are given as
+    {row index: "<quotation line number>:<filled|empty>"}; a row with no entry is blank."""
+    q = await quotation(client, ws, m, sent=kind == "counter_offer")
+    key, value = LINE_FIELD[kind]
+    current_rows: list[dict[str, Any]] = []
+    for i in range(max(rows) + 1):
+        spec = rows.get(i)
+        if spec is None:
+            current_rows.append({})
+            continue
+        number, state = spec.split(":")
+        row: dict[str, Any] = {key: q["lines"][int(number) - 1]["id"]}
+        if state == "filled":
+            row[value] = "5" if kind == "cost_sheet" else "accepted"
+        current_rows.append(row)
+    fake_llm.push(TASK, _single_line_output(kind))
+    req = body(kind, ("quotation", q["id"]), SINGLE_TEXT[kind])
+    req["current"] = {"lines": current_rows}
+    return by_path(await ok(await draft(client, ws, req)))
+
+
+@pytest.mark.parametrize("kind", ["cost_sheet", "counter_offer"])
+async def test_ac1_ac4_offer_targets_the_row_of_its_line_id(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider, m: Master, kind: str
+) -> None:
+    # Row 0 is filled (line 1), row 1 empty line 2: the offer is for row 1, kept.
+    f = await _by_row(client, ws, fake_llm, m, kind, {0: "1:filled", 1: "2:empty"})
+    _, value = LINE_FIELD[kind]
+    assert f"lines.1.{value}" in f, kind
+    assert not any(p.startswith("lines.0.") for p in f), kind
+
+
+@pytest.mark.parametrize("kind", ["cost_sheet", "counter_offer"])
+async def test_ac2_ac4_filled_target_row_is_never_overwritten(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider, m: Master, kind: str
+) -> None:
+    f = await _by_row(client, ws, fake_llm, m, kind, {0: "1:empty", 1: "2:filled"})
+    _, value = LINE_FIELD[kind]
+    assert f"lines.1.{value}" not in f, kind
+    assert not any(p.startswith("lines.0.") for p in f), kind
+
+
+@pytest.mark.parametrize("kind", ["cost_sheet", "counter_offer"])
+async def test_ac3_ac4_empty_first_row_is_not_written(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider, m: Master, kind: str
+) -> None:
+    f = await _by_row(client, ws, fake_llm, m, kind, {0: "1:empty", 1: "2:empty"})
+    _, value = LINE_FIELD[kind]
+    assert not any(p.startswith("lines.0.") for p in f), kind
+    assert f"lines.1.{value}" in f, kind

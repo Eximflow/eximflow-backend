@@ -815,8 +815,9 @@ async def test_ac6_settled_material_raises_no_reminder(
 
 
 async def test_ac6_global_pack_arms_no_timer(
-    client: httpx.AsyncClient, ws: Workspace, w: World
+    client: httpx.AsyncClient, ws: Workspace, w: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("app.services.job_work_service.get_pack", lambda code: get_pack(None))
     order, iss, _ = await sent(client, ws, w, "10")
     assert iss["due_back_on"] is None
     assert order["required_documents"] == []

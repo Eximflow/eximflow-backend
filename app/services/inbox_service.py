@@ -66,6 +66,7 @@ def _message(m: Message, attachments: list[AttachmentRead]) -> MessageRead:
         original_from=m.original_from,
         risk_flags=[RiskFlag(f) for f in m.risk_flags],
         attachments=attachments,
+        sent_by_user_id=m.sent_by_user_id,
     )
 
 

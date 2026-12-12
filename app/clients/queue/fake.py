@@ -20,7 +20,9 @@ class EnqueuedTask:
 
 @dataclass
 class FakeTaskQueue:
-    enqueued: list[EnqueuedTask] = field(default_factory=list)
+    # Not an init field (#130): a FastAPI dependency override `get_queue = FakeTaskQueue` builds
+    # it with no arguments; as an init field FastAPI would pass the dataclass default sentinel.
+    enqueued: list[EnqueuedTask] = field(default_factory=list, init=False)
 
     async def enqueue(
         self,

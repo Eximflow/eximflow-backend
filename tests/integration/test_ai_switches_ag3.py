@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from app.core.ai_features import AIFeature
+from app.core.ai_features import PLATFORM_ONLY_FEATURES, AIFeature
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
 
@@ -28,7 +28,7 @@ async def test_ac1_switches_listed_and_shadow_refused(
     r = await client.get(FEATURES, headers=viewer)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert len(body["features"]) == len(AIFeature)
+    assert len(body["features"]) == len(AIFeature) - len(PLATFORM_ONLY_FEATURES)  # #169
     for key in NEW:
         f = feature(body, key)
         for part in ("name", "description", "manual"):

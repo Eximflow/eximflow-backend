@@ -22,6 +22,8 @@ class MoneyAtRiskKind(StrEnum):
     BANK_OVERCHARGE = "bank_overcharge"
     # --- #998 money at risk: proceeds near the regulator's limit (the #885 alert)
     PROCEEDS_CAUTION_RISK = "proceeds_caution_risk"
+    # --- #909 unpaid scrip sales (last member)
+    SCRIP_SALE_UNPAID = "scrip_sale_unpaid"
 
 
 class MoneyAtRiskResolution(StrEnum):
@@ -48,6 +50,8 @@ class SuggestedActionCode(StrEnum):
     DISPUTE_BANK_CHARGES = "dispute_bank_charges"
     # --- #998 money at risk: proceeds near the regulator's limit
     CHASE_BUYER_BEFORE_LIMIT = "chase_buyer_before_limit"
+    # --- #909 unpaid scrip sales (last member)
+    CHASE_SCRIP_BUYER = "chase_scrip_buyer"
 
 
 # A scrip with a balance is listed this many days before it expires.
@@ -78,7 +82,11 @@ REFUND_HELD_AFTER_DAYS: Final = 30
 # Bank charges above the agreed tariff are listed for receipts this many days old at most.
 BANK_CHARGE_DISPUTE_DAYS: Final = 90
 # The kinds computed from records directly, with no alerts-feed kind behind them.
-NO_FEED_KINDS: Final = (MoneyAtRiskKind.REFUND_HELD, MoneyAtRiskKind.BANK_OVERCHARGE)
+NO_FEED_KINDS: Final = (
+    MoneyAtRiskKind.REFUND_HELD,
+    MoneyAtRiskKind.BANK_OVERCHARGE,
+    MoneyAtRiskKind.SCRIP_SALE_UNPAID,  # --- #909
+)
 BANK_CHARGE_TARIFF_SUBJECT: Final = "bank_charge_tariff"
 
 
@@ -98,3 +106,8 @@ BANK_CHARGE_DISPUTE_SUBJECT: Final = "bank_charge_dispute"
 # already overdue, listed under `proceeds_deadline`): listed with their own kind total, but left
 # out of the grand total, the dashboard figure and the recovered figure.
 NOT_IN_GRAND_TOTAL: Final = frozenset({MoneyAtRiskKind.PROCEEDS_CAUTION_RISK})
+
+
+# --- #909 unpaid scrip sales
+# The subject type of a `scrip_sale_unpaid` line: the sale's movement id (not a `SubjectType`).
+SCRIP_SALE_SUBJECT: Final = "scrip_sale"

@@ -15,6 +15,7 @@ from datetime import datetime, time
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import ReturningUpdate
 
 from app.core.constants import MembershipStatus
 from app.core.owner_channel_constants import UserChannelKind
@@ -68,6 +69,56 @@ class UserChannelRepository(BaseRepository[UserChannel]):
             .values(active_tenant_id=None)
         )
         return int(getattr(result, "rowcount", 0) or 0)
+
+    @staticmethod
+    def _blanking(at: datetime) -> dict[str, object]:
+        """What erasing a link sets (#1076): the number and everything that proves it."""
+        return {
+            "address": None,
+            "address_erased_at": at,
+            "verification_hash": None,
+            "verification_expires_at": None,
+            "verification_attempts": 0,
+            "locale": None,
+            "opted_in_at": None,
+            "active_tenant_id": None,
+            "last_inbound_at": None,
+            "version": UserChannel.version + 1,
+        }
+
+    async def blank_revoked(self, before: datetime, limit: int, *, at: datetime) -> int:
+        """Blank up to `limit` links revoked before `before` that still hold a number (the rows
+        stay: the app may not DELETE, and outbox rows reference them). Returns the count."""
+        due = (
+            select(UserChannel.id)
+            .where(UserChannel.revoked_at < before, UserChannel.address.is_not(None))
+            .order_by(UserChannel.revoked_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        stmt: ReturningUpdate[tuple[uuid.UUID]] = (
+            update(UserChannel)
+            .where(UserChannel.id.in_(due))
+            .values(**self._blanking(at))
+            .returning(UserChannel.id)
+        )
+        return len((await self.db.execute(stmt)).all())
+
+    async def blank_for_user(self, user_id: uuid.UUID, at: datetime) -> int:
+        """Revoke every live link of the user and blank every link that still holds a number.
+        A second call changes nothing."""
+        await self.db.execute(
+            update(UserChannel)
+            .where(UserChannel.user_id == user_id, UserChannel.revoked_at.is_(None))
+            .values(revoked_at=at, active_tenant_id=None, version=UserChannel.version + 1)
+        )
+        stmt: ReturningUpdate[tuple[uuid.UUID]] = (
+            update(UserChannel)
+            .where(UserChannel.user_id == user_id, UserChannel.address.is_not(None))
+            .values(**self._blanking(at))
+            .returning(UserChannel.id)
+        )
+        return len((await self.db.execute(stmt)).all())
 
 
 class MemberChannelPrefRepository(BaseRepository[MemberChannelPref]):
@@ -131,7 +182,8 @@ class OwnerChannelDirectory:
                 (UserChannel.user_id == Membership.user_id)
                 & (UserChannel.channel == channel)
                 & UserChannel.verified_at.is_not(None)
-                & UserChannel.revoked_at.is_(None),
+                & UserChannel.revoked_at.is_(None)
+                & UserChannel.address.is_not(None),
             )
             .join(User, User.id == Membership.user_id)
             .where(
@@ -146,7 +198,7 @@ class OwnerChannelDirectory:
                 user_id=membership.user_id,
                 membership_id=membership.id,
                 user_channel_id=link.id,
-                address=link.address,
+                address=link.address or "",  # live links always have one (#1076)
                 kinds=tuple(str(k) for k in pref.kinds or []),
                 quiet_hours_start=pref.quiet_hours_start,
                 quiet_hours_end=pref.quiet_hours_end,

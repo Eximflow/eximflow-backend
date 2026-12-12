@@ -80,8 +80,11 @@ _DEV_CODE_KEY = b"eximflow-dev-owner-whatsapp-code-key"
 # ---------------------------------------------------------------- pure helpers
 
 
-def mask_address(address: str) -> str:
-    """ "+919820012345" -> "+91******2345": the country code and the last four digits."""
+def mask_address(address: str | None) -> str:
+    """ "+919820012345" -> "+91******2345": the country code and the last four digits. An erased
+    link (#1076) has no number: "" (erased links are revoked and never listed)."""
+    if address is None:
+        return ""
     if len(address) <= 7:
         return address[:1] + "*" * max(len(address) - 1, 0)
     return address[:3] + "*" * (len(address) - 7) + address[-4:]
@@ -314,7 +317,11 @@ class OwnerChannelService:
                     attempts_left=max(LINK_CODE_MAX_ATTEMPTS - link.verification_attempts, 0),
                 )
             else:
-                taken = await r.user_channels.verified_by_address(link.address)
+                taken = (
+                    await r.user_channels.verified_by_address(link.address)
+                    if link.address is not None
+                    else None
+                )
                 if taken is not None and taken.id != link.id:
                     error = _problem(
                         ConflictError,

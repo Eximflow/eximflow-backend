@@ -22,6 +22,7 @@ from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.maintenance import MaintenanceRepository, StuckDocumentRepository
+from app.repositories.owner_channel import UserChannelRepository
 from app.repositories.platform_access import ApiKeyRequestRepository, WebhookDeliveryRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.services.document_service import RENDER_TASK
@@ -48,6 +49,11 @@ class MaintenanceSettings:
     webhook_delivery_retention: timedelta = field(
         default_factory=lambda: timedelta(days=get_settings().webhook_delivery_retention_days)
     )
+    # A revoked WhatsApp link keeps its number this long (#1076); by default from
+    # USER_CHANNEL_REVOKED_RETENTION_DAYS.
+    user_channel_revoked_retention: timedelta = field(
+        default_factory=lambda: timedelta(days=get_settings().user_channel_revoked_retention_days)
+    )
     max_tenants: int = 5_000
     # A document still `pending` this long after its last update lost its render task.
     render_stuck_after: timedelta = timedelta(minutes=15)
@@ -61,6 +67,7 @@ class PurgeReport:
     webhook_events: int = 0
     api_key_requests: int = 0
     webhook_deliveries: int = 0
+    user_channels: int = 0
 
 
 @dataclass
@@ -107,6 +114,11 @@ class MaintenanceService:
                 webhook_deliveries=await WebhookDeliveryRepository(s).purge(
                     before=now - self._settings.webhook_delivery_retention,
                     limit=self._settings.webhook_purge_batch,
+                ),
+                user_channels=await UserChannelRepository(s).blank_revoked(
+                    now - self._settings.user_channel_revoked_retention,
+                    self._settings.webhook_purge_batch,
+                    at=now,
                 ),
             )
 

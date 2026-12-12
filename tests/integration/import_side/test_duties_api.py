@@ -336,7 +336,13 @@ async def test_ac5_an_entered_amount_survives_a_recompute_and_is_audited(
     assert changed["totals"][0]["amount"] == "1000.0000"
     async with tenant_session(ctx(ws), ws.sessions) as s:
         audit = (
-            (await s.execute(select(AuditLog).where(AuditLog.subject_id == uuid.UUID(did))))
+            (
+                await s.execute(
+                    select(AuditLog)
+                    .where(AuditLog.subject_id == uuid.UUID(did))
+                    .order_by(AuditLog.id)
+                )
+            )
             .scalars()
             .all()
         )

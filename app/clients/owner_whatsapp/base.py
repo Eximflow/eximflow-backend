@@ -70,6 +70,12 @@ class InboundEvent(BaseModel):
     media: InboundMedia | None = None
     # The `TemplateButton.id` of a tapped button (kind `button`).
     button_id: Annotated[str, Field(max_length=256)] | None = None
+    # --- #659 member WhatsApp: the member forwarded someone else's message (WhatsApp does not
+    # pass on the author), and the caption sent with a media file.
+    # TODO(verify): Meta Cloud API marks forwards as `context.forwarded` /
+    # `context.frequently_forwarded` and puts captions in `<type>.caption`.
+    forwarded: bool = False
+    caption: Annotated[str, Field(max_length=4096)] | None = None
 
 
 class MediaContent(BaseModel):

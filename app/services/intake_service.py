@@ -51,6 +51,7 @@ from app.core.integration_constants import (
     LinkStatus,
     MessageDirection,
     RiskFlag,
+    ThreadChannel,
 )
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
@@ -361,6 +362,10 @@ class IntakeService:
                     link_status=LinkStatus.NEEDS_LINKING.value,
                 )
             )
+            if msg.sent_by_user_id is not None and thread.assigned_to is None:
+                # --- #659 member WhatsApp: the member who brought it in handles it ("Mine").
+                thread.assigned_to = msg.sent_by_user_id
+                thread.assigned_at = now
             lookup = MasterDataLookupRepository(s)
             own = await IntegrationConnectionRepository(s).own_addresses()
             own_domains = sorted({d for a in own if (d := domain_of(a))})
@@ -403,6 +408,7 @@ class IntakeService:
                 headers=dict(msg.headers),
                 risk_flags=[f.value for f in flags],
                 attachment_count=len(p.attachments),
+                sent_by_user_id=msg.sent_by_user_id,
             )
             await MessageRepository(s).add(message)
             attachments = MessageAttachmentRepository(s)
@@ -501,6 +507,10 @@ class IntakeService:
         if thread.last_message_at is None or sent >= thread.last_message_at:
             thread.last_message_at = sent
             thread.last_message_preview = preview(msg.text, 280) or None
+        # --- #659 member WhatsApp: the sender is our own member (or, for a forward, unknown), so a
+        # party only ever comes from references (intake linking), never from the sender.
+        if msg.channel is ThreadChannel.WHATSAPP_MEMBER:
+            return
         if thread.party_id is None and RiskFlag.LOOKALIKE_DOMAIN not in result.flags:
             sender = (
                 msg.original_from if msg.is_forwarded and msg.original_from else msg.from_address

@@ -104,6 +104,8 @@ class MessageRead(BaseModel):
     original_from: str | None
     risk_flags: list[RiskFlag]
     attachments: list[AttachmentRead]
+    # The member who sent or forwarded it to the EximFlow WhatsApp number (#659); else null.
+    sent_by_user_id: uuid.UUID | None
 
 
 class ThreadDetail(ThreadSummary):
