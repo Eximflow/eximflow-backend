@@ -240,3 +240,12 @@ class ReportScheduleRepository:
         return [(status, error) for status, error in (await self.db.execute(stmt)).all()]
 
     # --- end #893
+
+    # --- #891 outside recipients
+    async def run_document(self, run_id: uuid.UUID) -> uuid.UUID | None:
+        """The run's stored file (a `REPORT_EXPORT` document), through the tenant's RLS session;
+        None when the run has none or isn't this workspace's."""
+        stmt = select(ReportScheduleRun.document_id).where(ReportScheduleRun.id == run_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- end #891

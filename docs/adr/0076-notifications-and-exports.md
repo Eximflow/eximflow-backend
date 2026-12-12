@@ -116,3 +116,29 @@ oversized set is refused without reading it. They load before the mailer's dupli
 (`mailer:sent:<key>`): if the process crashes after SES accepted the email and the file is then
 deleted, the retry records `attachment_missing` although the email went out. That is a wrong
 status, never a double send.
+
+## Amendment 3 (2026-12-12): scheduled reports to outside addresses (#891)
+
+§5 still holds for notification emails: the system mailer and `notification.email` only ever
+reach members of the workspace. Outside addresses on a report schedule (ADR 0393) are never sent
+by either. They go as `report_schedule.external_email` outbox items through the workspace's
+connected mailbox, under the schedule's standing approval (the item carries its `approval_id`;
+no new approval per run). The dispatcher re-checks each item right before sending, in the
+tenant's RLS transaction, first failure wins and every failure is final:
+
+1. the payload has `to`, `subject`, `body_text`, `summary`, `document_id`, `fingerprint` and the
+   item names an approval; otherwise `report_email_malformed`;
+2. the run's schedule exists; otherwise `report_schedule_changed`;
+3. the schedule is archived → `report_schedule_archived`;
+4. the schedule is not `active` (paused, pending approval, rejected) → `report_schedule_changed`;
+5. the schedule's approval is not the item's, or not `approved` → `report_schedule_changed`;
+6. the schedule's fingerprint differs from `approved_fingerprint` or from the item's →
+   `report_schedule_changed`;
+7. the item's `to`, lower-cased, is not one of the schedule's outside recipients →
+   `recipient_changed`;
+8. the run's `document_id` is null, not the item's, or archived → `attachment_not_allowed`.
+
+Then the outbound content scanner (`blocked`) and a per-address rate limit (deferred
+`rate_limited`); a workspace with no connected mailbox fails the item `no_connection`. The file
+is a `REPORT_EXPORT` document, so ADR 0108's attachment rules apply. Logs carry the item id, run
+id and code only, never the address, subject, body or file name.
