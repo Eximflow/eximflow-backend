@@ -270,7 +270,8 @@ Rules added by this plan:
 | `GET /shipments/{id}/tracking` · `GET/POST /shipments/{id}/tracking/subscriptions` · `DELETE …/{subscription_id}` · `POST /webhooks/tracking/{provider}` | Carrier tracking: events, positions, free time | SHP-03h | P2/AI | main |
 | `GET /shipments/{id}/exceptions` · `GET …/{exception_id}` · `POST …/{exception_id}/choose` · `POST /shipments/{id}/exceptions/plan` | Recovery plans for a broken schedule (rolled container) | SHP-03h | P2/AI | main |
 | `GET /exceptions` | Recovery plans across all shipments, with each shipment ref | AIA-07 | P2/AI | main |
-| `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | change — missing: `GET /public/shares/{id}` |
+| `POST /share-links` · `DELETE /share-links/{id}` | Read-only share link | SHP-21, POR-01 | P1 | change |
+| `GET /public/shares/{token}` · `GET /public/shares/{token}/documents/{document_id}/download` | The public share page, no login (#222): the shared shipment and documents; download a shared document (signed URL, at most 5 minutes; only when the link allows downloads) | POR-01 | P1 | main |
 | `POST/GET /shipments/{id}/drive-sync` · `PATCH /shipments/{id}/drive-sync/{sync_id}` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
 
 ## 8. Customs (J)
@@ -377,6 +378,7 @@ Rules added by this plan:
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
 | `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
 | `GET /shipments/{id}/margin` | Profit: revenue, costs, bank charges, realised FX and incentives, costed vs actual in base currency, provisional flag (ADR 0371) | MRG-01, SHP-03i | P1 | main |
+| `GET /shipments/{id}/landed-cost` | Landed cost of an import shipment per line, spread by `basis` value, gross weight (kg) or quantity so lines tie exactly: goods value + duty + non-recoverable tax + chosen freight quote + insurance + broker/port charges in base currency; recoverable import tax apart; `missing`, `unconverted`, `flags`; `finance:read`, 403 `costs_hidden`, 409 `landed_cost_not_import`, 422 `landed_cost_basis_missing` (#103, BM-119) | SHP-23 | P1 | main |
 | `GET /orders/sales-orders/{sales_order_id}/margin` | Profit of a sales order: its shipments' margins plus order-level items (ADR 0371) | MRG-01, SO-02f | P1 | main |
 
 ## 12. Realisation, incentives and licences (M)
@@ -507,6 +509,7 @@ Rules added by this plan:
 | `POST /ops/v1/credits/rates` | Operators: add a platform-wide rate-card row, effective now or later, never retroactive | — | V1 | main |
 | `GET/PUT /ops/v1/limits/defaults` · `GET/PUT /ops/v1/workspaces/{id}/limits` | Operators: monthly caps on each AI meter plus seats, as a platform default and a per-workspace override; none by default, `alert_only` or `pause` (ADR 0763) | — | V1 | main |
 | `GET/PUT /ops/v1/workspaces/{id}/ai-override` | Operators: turn all AI or chosen AI features off for one workspace, above its own settings (reason `platform_override`, ADR 0706) | — | V1 | main |
+| `GET/POST /ops/v1/reg-sources` · `GET/PATCH /ops/v1/reg-sources/{id}` · `GET /ops/v1/reg-changes` | Operators: regulators' pages watched per country pack (address, regulator, kind, fetch interval shown as `schedule`, status); "source changed" items detected deterministically, AI on or off; AI proposals of pack changes follow when on (#169, ADR 0269) | — | V1.2 | main |
 
 ---
 

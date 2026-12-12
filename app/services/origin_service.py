@@ -95,7 +95,11 @@ _TRADING_FIELDS = ("exporting_country", "importing_country")
 def _unprocessable(error: str, **params: Any) -> UnprocessableError:
     details: dict[str, Any] = {"code": error}
     details.update(
-        {k: v for k, v in params.items() if k in ("index", "agreement_code", "field", "country")}
+        {
+            k: v
+            for k, v in params.items()
+            if k in ("index", "agreement_code", "field", "country", "pair")
+        }
     )
     if "index" in params:
         # People count inputs from 1; `details.index` stays 0-based for clients.
@@ -251,6 +255,7 @@ class OriginWorksheetService:
                 price_bases=list(a.price_bases),
                 fob_rvc_uplift_pct=plain(a.fob_rvc_uplift_pct),
                 party_entry_into_force=dict(a.party_entry_into_force),
+                pair_entry_into_force=dict(a.pair_entry_into_force),
                 hs_edition=a.hs_edition,
                 de_minimis_excluded_chapters=list(a.de_minimis_excluded_chapters),
             )
@@ -346,7 +351,7 @@ class OriginWorksheetService:
                     field=name,
                     agreement_code=agreement.code,
                 )
-        if agreement.party_entry_into_force:
+        if agreement.party_entry_into_force or agreement.pair_entry_into_force:
             for name, country in pair.items():
                 if country is None:
                     raise _unprocessable(
@@ -356,18 +361,37 @@ class OriginWorksheetService:
                         agreement_code=agreement.code,
                     )
         start = agreement.effective_from
-        for country in pair.values():
-            if country is None:
-                continue
-            since = agreement.in_force_from(country)
-            if since is None:
+        exporter, importer = pair["exporting_country"], pair["importing_country"]
+        listed, pair_since = (
+            agreement.pair_in_force_from(exporter, importer)
+            if exporter is not None and importer is not None
+            else (False, None)
+        )
+        if listed:
+            # The pair's own date decides (#941); the two parties' own dates aren't consulted.
+            if pair_since is None:
                 raise _unprocessable(
-                    "origin_party_not_in_force",
+                    "origin_pair_not_in_force",
                     agreement=agreement.name,
-                    country=country,
+                    exporter=exporter,
+                    importer=importer,
+                    pair=agreement.pair_key(exporter, importer),
                     agreement_code=agreement.code,
                 )
-            start = max(start, since)
+            start = max(start, pair_since)
+        else:
+            for country in pair.values():
+                if country is None:
+                    continue
+                since = agreement.in_force_from(country)
+                if since is None:
+                    raise _unprocessable(
+                        "origin_party_not_in_force",
+                        agreement=agreement.name,
+                        country=country,
+                        agreement_code=agreement.code,
+                    )
+                start = max(start, since)
         if draft.valid_from < start:
             raise _unprocessable(
                 "origin_agreement_not_in_force",

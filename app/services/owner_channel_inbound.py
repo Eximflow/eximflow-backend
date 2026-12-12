@@ -182,6 +182,24 @@ class OwnerWhatsAppInbound:
                     button_id=event.button_id,
                     provider_message_id=event.provider_message_id,
                 )
+            # --- #130 owner Purser: a text is the member's question; a task answers it on
+            # WhatsApp (no model call here). The text travels as data; Purser's turn decides.
+            purser_text = (event.text or "").strip()
+            if event.kind is InboundKind.TEXT and purser_text:
+                from app.core.owner_purser_constants import OWNER_PURSER_TASK
+
+                await self._queue.enqueue(
+                    OWNER_PURSER_TASK,
+                    ctx,
+                    {
+                        "user_id": str(link.user_id),
+                        "user_channel_id": str(link.id),
+                        "message_key": event.provider_message_id,
+                        "text": purser_text,
+                    },
+                    queue=TaskQueueName.AI_FAST,
+                )
+            # --- end #130
             await replay.finish(
                 row,
                 WebhookEventStatus.ENQUEUED if copy_to else WebhookEventStatus.PROCESSED,

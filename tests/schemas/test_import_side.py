@@ -417,13 +417,13 @@ def test_no_import_side_route_exists(app: FastAPI) -> None:
     schema = openapi_spec()
     paths = list(schema["paths"])
     assert paths  # the app is built
-    # Pre-alerts (#86) and declaration duties (#93) are served now; advance filings and
-    # landed cost are not yet.
-    words = ("advance-filing", "advance_filing", "landed")
+    # Pre-alerts (#86), declaration duties (#93) and landed cost (#103) are served now; advance
+    # filings are not yet.
+    words = ("advance-filing", "advance_filing")
     assert [p for p in paths if any(w in p for w in words)] == []
-    # None of the new schemas is served yet (the pack facts' own AdvanceFilingRead is).
+    # None of the other new schemas is served yet (the pack facts' own AdvanceFilingRead is).
     components = set(schema["components"]["schemas"])
-    new = {"DutyLineRead", "DutyComputeResult", "LandedCostRead"}
+    new = {"DutyLineRead", "DutyComputeResult"}
     assert components.isdisjoint(new)
     assert not any("import_side" in name for name in components)
 

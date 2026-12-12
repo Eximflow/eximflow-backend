@@ -53,9 +53,28 @@ problem at once (`app/core/production_checks.py`); read them with
 /srv/eximflow/kit/deploy.sh prod main-1a2b3c4    # one build (roll back = an older sha tag)
 ```
 
-`deploy.sh` pulls, starts the data services, runs `migrate` (alembic + reference data), then rolls
+`deploy.sh` pulls, starts the data services, creates the documents bucket in RustFS if it is missing, runs `migrate` (alembic + reference data), then rolls
 api, workers, beat and web and waits for their health checks. Migrations only move forward: to
 roll back across a migration, restore a backup instead.
+
+The staging api needs `API_MEM=2g`: with 1 GB it sits at its limit after the first sign-ins.
+
+**Images built elsewhere** (GHCR or CI unavailable, or an urgent fix that should not wait for CI):
+build `linux/amd64` with the same `--build-arg`s as `.github/workflows/images.yml`, stream it to the
+server and deploy without pulling:
+
+```bash
+docker save ghcr.io/eximflow/eximflow-frontend:stage | gzip -1 | ssh deploy@<server> 'gunzip | docker load'
+ssh deploy@<server> 'SKIP_PULL=1 /srv/eximflow/kit/deploy.sh staging'
+```
+
+The next ordinary `deploy.sh` pulls from GHCR again and replaces it, so get the fix merged too.
+Always pass the project (`-p eximflow-<env>`, which `deploy.sh` sets) to any manual
+`docker compose` call: without it compose names the project after the folder (`kit`) and starts
+a second copy that collides on the ports.
+
+**Reverse proxy.** `nginx-eximflow.conf` serves all four hosts. Until production's first deploy,
+keep its `app`/`api` server blocks pointing at the placeholder and proxy only the staging hosts.
 
 ## Backups
 
@@ -78,9 +97,9 @@ container, then point a staging api at it and call `/api/v1/readyz`.
 | | production | staging |
 |---|---|---|
 | Postgres | 6 GB (shared_buffers 2 GB) | 1 GB |
-| api / worker / ai-heavy | 3 / 3 / 3 GB | 1 / 1 / 1 GB |
+| api / worker / ai-heavy | 3 / 3 / 3 GB | 2 / 1 / 1 GB |
 | web, Qdrant, Redis, RustFS, beat | 1.5, 2, 1, 1, 0.5 GB | about 2 GB |
-| total limit | about 21 GB | about 6 GB |
+| total limit | about 21 GB | about 7 GB |
 
 Side projects on the same box get their own compose project, network, database and `mem_limit`,
 and never mount the Docker socket.

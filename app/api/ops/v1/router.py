@@ -55,3 +55,9 @@ from app.api.ops.v1 import ai_overrides  # noqa: E402
 
 ops_router.include_router(ai_overrides.router)
 # --- end #716
+
+# --- #169 regulatory watch
+from app.api.ops.v1 import reg_sources  # noqa: E402
+
+ops_router.include_router(reg_sources.router)
+# --- end #169

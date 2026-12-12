@@ -12,8 +12,8 @@
 
 version: 1
 
-planned_features:
-  - regulatory_watch
+# `regulatory_watch` left the list with #169 (the switch exists now).
+planned_features: []
 
 jobs:
   document_reading:

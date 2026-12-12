@@ -5938,6 +5938,88 @@ items:
     anchors:
       - {path: app/packs/in_/programmes.py, text: "IGST refund account is an INR account"}
   # --- end #880
+  # --- #224 billing tax
+  - id: IN-OWN-GST-RATE
+    country: IN
+    topic: GST rate on EximFlow's own subscription
+    assumed: "EximFlow's subscription supplied in India bears GST at 18%: CGST 9% + SGST/UTGST 9% intra-state, IGST 18% inter-state."
+    used_in: Tax lines on EximFlow's own subscription invoices (`app/services/billing/tax.py`).
+    why: A wrong rate over- or under-charges every Indian customer and leaves EximFlow owing the difference.
+    source: "Notification 11/2017-Central Tax (Rate) as issued 28.06.2017 (https://gstcouncil.gov.in/sites/default/files/2024-05/download_4.pdf), read 2026-12-12: entry 21(ii) Heading 9983 'Other professional, technical and business services other than (i) above' at 9 per cent, and 17(ii) Heading 9973 IP right in IT software at 9 per cent. Notification 8/2017-Integrated Tax (Rate) as amended up to 01.04.2019 (https://gstcouncil.gov.in/sites/default/files/2024-02/8-rate_notification-igst-01.04.2019.pdf), read 2026-12-12: entry 21(ii) at 18 per cent; that copy is an updated version that states it 'has no legal binding or force'. The Gazette text, later amendments (including the 2025 rate amendments) and the State/UT tax notifications were not read; the chartered accountant confirms the current rate."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "GST rate on EximFlow's subscription"}
+  - id: IN-OWN-SAC
+    country: IN
+    topic: SAC code of EximFlow's own subscription
+    assumed: "The SAC code is one of 998314, 998315 or 997331; the code isn't picked."
+    used_in: SAC candidates on EximFlow's own subscription invoices.
+    why: The invoice must carry the right service code; the wrong one can mean the wrong rate.
+    source: "Annexure to Notification 11/2017-Central Tax (Rate), Scheme of Classification of Services (https://gstcouncil.gov.in/sites/default/files/2024-05/notification11-cgst-annexure.pdf), read 2026-12-12: 998314 'Information technology design and development services', 998315 'Hosting and information technology infrastructure provisioning services', 997331 'Licensing services for the right to use computer software and databases'. The chartered accountant picks one."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "the SAC code of EximFlow's subscription"}
+  - id: IN-OWN-PLACE-OF-SUPPLY
+    country: IN
+    topic: Place of supply and intra/inter-state for EximFlow's subscription in India
+    assumed: "The place of supply is a registered buyer's location (its GSTIN's state code), else the buyer's address on record, else EximFlow's location; same state as EximFlow's GSTIN means CGST + SGST, otherwise IGST."
+    used_in: Choosing CGST + SGST or IGST on EximFlow's own invoices.
+    why: The wrong split means tax paid to the wrong government and a fresh invoice for the customer.
+    source: "IGST Act s.12(2), s.7(3), s.8(2) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chapterv/section12_v1.00.html, .../chapteriv/section7_v1.00.html, .../chapteriv/section8_v1.00.html), read 2026-12-12. That no s.12(3)-(14) rule applies to the subscription, and that the GSTIN's first two digits are the state code (no official GSTIN format read), are to confirm."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "place of supply in India: registered buyer's location"}
+  - id: IN-OWN-EXPORT-OF-SERVICES
+    country: IN
+    topic: EximFlow's subscription to a buyer outside India as a zero-rated export of services
+    assumed: "A subscription sold to a buyer outside India is an export of services (place of supply the recipient's location) and is invoiced under LUT without IGST, with the LUT legend; whether payment and establishment conditions hold is checked by EximFlow's operations team."
+    used_in: The EXPORT_LUT treatment and the `export_conditions_check` flag on EximFlow's own invoices.
+    why: If a condition fails, the supply is taxable at 18% and the tax is owed with interest.
+    source: "IGST Act s.2(6), s.13(2) and (12), s.16(1)(a) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chapteri/section2_v1.00.html, .../chapterv/section13_v1.00.html, .../chaptervii/section16_v1.00.html), read 2026-12-12. Which s.13 sub-section applies to the subscription is to confirm."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "export of services: IGST Act s.2(6) conditions"}
+  - id: IN-OWN-TAX-ROUNDING
+    country: IN
+    topic: Rounding of GST on EximFlow's own invoices
+    assumed: "Each tax line is rounded to the currency's minor unit (paise for INR), half up."
+    used_in: Tax line amounts on EximFlow's own invoices.
+    why: A rounding rule that differs from the return can leave paise differences between the invoice and GSTR-1.
+    source: "Neither Notification 11/2017-Central Tax (Rate) nor 8/2017-Integrated Tax (Rate), read 2026-12-12, states a rounding rule. The chartered accountant confirms."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "tax per line rounded to 2 decimal places"}
+  - id: IN-OWN-LUT-VALIDITY
+    country: IN
+    topic: Letter of Undertaking validity for EximFlow's exports of services
+    assumed: "An LUT covers only the financial year (1 April to 31 March) it is furnished for, from the date set in BILLING_SELLER_LUT_VALID_FROM; without a current LUT an export of services is invoiced on payment of IGST at 18% (EXPORT_IGST_PAID) and the refund is claimed later."
+    used_in: Choosing EXPORT_LUT or EXPORT_IGST_PAID on EximFlow's own invoices to buyers outside India.
+    why: Invoicing without IGST on a lapsed LUT leaves the tax owed with interest.
+    source: "Notification 37/2017-Central Tax (https://www.gstcouncil.gov.in/sites/default/files/2024-04/notfctn-37-central-tax-english.pdf), read 2026-12-12: condition (ii), the LUT 'shall be furnished ... for a financial year in the annexure to FORM GST RFD-11'. CGST Rules r.96A(1) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html), read 2026-12-12: the LUT is furnished prior to export. The April-March financial year and the IGST-paid fallback were not read on an official page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "an LUT covers one financial year"}
+  - id: GLOBAL-OWN-REVERSE-CHARGE
+    country: global
+    topic: EU and UK reverse charge on EximFlow's subscription
+    assumed: "A business buyer in the EU or the UK accounts for the VAT under the reverse charge (wording 'Reverse charge: the customer accounts for VAT'); a buyer without a VAT number raises a registration review for EximFlow's operations team. Northern Ireland (XI) gets the UK note: its services follow UK VAT."
+    used_in: Destination notes and the `registration_review` flag on EximFlow's own invoices.
+    why: Selling to consumers there can make EximFlow liable to register from the first sale (EU OSS, UK).
+    source: "Seen only in GLOBAL_PLAN §5.10 and ticket #224; no official EU or UK source was read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/_global/own_services.py, text: "EU and UK buyer reverse charge"}
+  - id: GLOBAL-OWN-REGISTRATION
+    country: global
+    topic: Registration of a foreign B2B seller of digital services in Saudi Arabia, the UAE and the Philippines
+    assumed: "A foreign seller of digital services may need to register in Saudi Arabia, the UAE or the Philippines even when it sells only to businesses; every invoice to a buyer there raises a registration review."
+    used_in: The `registration_review` flag on EximFlow's own invoices.
+    why: An unregistered seller may owe tax and penalties there.
+    source: "Seen only in GLOBAL_PLAN §5.10; no official Saudi, UAE or Philippine source was read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/_global/own_services.py, text: "Saudi Arabia, the UAE and the Philippines may need registration"}
+  # --- end #224
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

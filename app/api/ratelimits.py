@@ -28,6 +28,8 @@ class LimitScope(StrEnum):
     AUTH_FAILURE = "auth-failure"
     WEBHOOK = "webhook"
     SENSITIVE = "sensitive"
+    # --- #222 public share
+    PUBLIC_SHARE = "public-share"
 
 
 def get_request_rate_limiter() -> RateLimiter:
@@ -119,3 +121,26 @@ def sensitive_action_limit(action: str) -> Callable[..., Awaitable[None]]:
         )
 
     return _limit
+
+
+# --- #222 public share
+# The public share page and its downloads (POR-01): per client IP, counted before the token is
+# looked at, so unknown tokens are throttled too.
+PUBLIC_SHARE_REQUESTS_PER_MINUTE = 60
+
+
+async def public_share_limit(
+    request: Request, limiter: RateLimiter = Depends(get_request_rate_limiter)
+) -> None:
+    """Fails open like the invitation preview: a token carries 256 random bits, so guessing is
+    hopeless anyway, and a counter outage should not break a link someone was sent."""
+    await enforce(
+        limiter,
+        f"{LimitScope.PUBLIC_SHARE}:{client_ip(request)}",
+        limit=PUBLIC_SHARE_REQUESTS_PER_MINUTE,
+        window_s=60,
+        fail_open=True,
+    )
+
+
+# --- end #222

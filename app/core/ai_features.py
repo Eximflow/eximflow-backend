@@ -85,6 +85,10 @@ class AIFeature(StrEnum):
     # person accepts or dismisses; nothing is ever "cleared" by AI. Joins SHADOW_FEATURES with its
     # first twin's `ShadowJob` (app/core/shadow.py), as the desks do.
     COMPLIANCE_ASSIST = "compliance_assist"
+    # --- #169 regulatory watch (ADR 0269): proposes country-pack changes from regulators' pages,
+    # for EximFlow staff; runs only in the platform workspace and is never billed. Off, fetching
+    # and change detection still raise "source changed" items for a person.
+    REGULATORY_WATCH = "regulatory_watch"
 
 
 class AIMode(StrEnum):
@@ -121,6 +125,11 @@ SHADOW_FEATURES: Final = frozenset(
         # translation joins with its ShadowJob (#131).
     }
 )
+
+# --- #169 features only the platform workspace runs (EximFlow staff tooling): a tenant's
+# `/ai/features` never lists them and a tenant can't set them (404 `ai_feature_unknown`).
+PLATFORM_ONLY_FEATURES: Final = frozenset({AIFeature.REGULATORY_WATCH})
+# --- end #169
 
 # The workspace-wide switch (`PUT /ai/features/all`).
 MASTER_KEY: Final = "all"

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from app.core.ai_features import AIFeature, AIMode, FeatureReason
+from app.core.ai_features import PLATFORM_ONLY_FEATURES, AIFeature, AIMode, FeatureReason
 from app.core.exceptions import (
     AIFeatureDisabledError,
     BadRequestError,
@@ -96,7 +96,10 @@ async def test_overview_defaults_every_feature_on(tenant_a: TenantContext) -> No
     view = await svc.overview()
     assert view.enabled
     assert view.reason is FeatureReason.ON
-    assert [f.key for f in view.features] == list(AIFeature)
+    # Platform-only features (#169) are never listed for a workspace.
+    assert [f.key for f in view.features] == [
+        f for f in AIFeature if f not in PLATFORM_ONLY_FEATURES
+    ]
     assert all(f.enabled and f.can_enable and f.manual for f in view.features)
 
 

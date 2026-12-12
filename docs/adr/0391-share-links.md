@@ -78,3 +78,51 @@ the public page the link opens is #222, and full portals are P2.
 - `WEB_APP_URL` must be set per cell; it defaults to `http://localhost:3000`.
 - Moving to the approval path later is additive: an action type, its CHECK value, an applier, and
   a `ProposalCreate` that can carry `manual`.
+
+<!-- --- #222 public share -->
+## Public view (#222, POR-01)
+
+- **Routes.** `GET /api/v1/public/shares/{token}` (`get_public_share`) and
+  `GET /api/v1/public/shares/{token}/documents/{document_id}/download`
+  (`download_public_share_document`), tag `public`, no auth dependency: the token is the only
+  credential. Every response, problems included, carries `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. The secret never leaves the request:
+  problem bodies (`instance`) and the request's log context carry the path with the token
+  replaced by `shl_<key_id>.***`, and the routes have no OpenTelemetry span (`OTEL_EXCLUDED_URLS`
+  in `app/main.py`). The routes declare their problem codes (#972: `share_not_found`, and on the
+  download `download_not_allowed`, `document_not_shared`); the 410s can't be declared (410 isn't a
+  problem-code status) and are answered by the routes' own handler.
+- **Resolution.** `parse` (malformed → 404 `share_not_found`), `tenant_for_share_link` in a session
+  with no tenant (NULL → 404), then the tenant's own transaction as `system`: the link by key id,
+  `matches` in constant time (mismatch → 404), and only then the state: revoked → 410
+  `share_revoked`, expired → 410 `share_expired`, pending approval → 404. A workspace that isn't
+  active (suspended or deleted) is the same 404. The 410s use the `not-found` problem type (there is no `gone` class) with status 410.
+- **What is shown.** Workspace name, country and a signed logo URL (5 minutes); the link's
+  recipient name, expiry, download flag and note (never the recipient's email); the shipment's
+  ref, buyer PO number (from its sales order), mode, POL/POD (port name and country), planned
+  ETD/ETA, actual departure/arrival (the `SAILED`/`ARRIVED` milestones), carrier, vessel and
+  voyage from the current booking, the goods (distinct line descriptions), numbered live
+  containers and milestones. The invoice value (the shipment's cargo value) only with
+  `show_commercial`.
+- **Documents** (`visible_documents`, pure). Only finalised (`locked_at`), live documents of the
+  link's shipment, never a bank statement. A whole-shipment link shows the latest finalised
+  version of each lineage at view time and never an `internal` document; a document set shows
+  exactly its chosen documents that are still final, in the chosen order. Commercial documents,
+  shown only with `show_commercial`, are those whose type's category is `commercial`,
+  `insurance` or `financial`, plus any document that shows supplier costs (ADR 0025). The
+  packing list (`PL`) is the exception: the catalogue files it under `commercial`, but it carries
+  no values, so every link shows it (orchestrator's decision on #222) unless it shows supplier
+  costs.
+- **Views and downloads.** A successful view runs one UPDATE (`view_count + 1`,
+  `last_viewed_at`), no audit row. A download needs `allow_download` (else 403
+  `download_not_allowed`) and a shown document (else 404 `document_not_shared`), returns a signed
+  URL valid for at most 5 minutes whose file name is built from the document's type and number
+  (`PL-PL-26-0418.pdf`; `<type>-<id8>` without a number; only `[A-Za-z0-9._-]`), never the
+  uploader's file name (so it is signed directly, not through `DocumentService.download_url`),
+  and writes one audit row on the
+  shipment: action `share_link.downloaded`, changes `{document_id, share_link_id}`, actor
+  `system`, no IP.
+- **Limit.** `LimitScope.PUBLIC_SHARE`: 60 requests a minute per client IP across both routes,
+  counted before the token is read; fails open like the invitation preview (the secret has 256
+  random bits).
+<!-- --- end #222 -->
