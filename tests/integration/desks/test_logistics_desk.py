@@ -337,7 +337,11 @@ async def test_ac3_rolled_container_flow(
     assert fake_llm.calls[0].request.task == TASK
 
     rows = {a.action_type: a for a in await approvals(ws, case.id)}
-    assert set(rows) == {"submit_shipping_instructions", "send_buyer_update", "send_reminder"}
+    assert set(rows) == {
+        "submit_shipping_instructions",
+        "send_buyer_update",
+        "send_reminder",
+    }, f"turn 1: {first.results}; turn 2 ({second.selection_source}): {second.results}"
     forwarder_contact = await contact_of(client, ws, forwarder)
     buyer_contact = await contact_of(client, ws, buyer)
     si = rows["submit_shipping_instructions"]
