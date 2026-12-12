@@ -136,3 +136,23 @@ Supersedes the Part-1 limits bullet about dashboards: a run of a dashboard targe
   runs of characters other than `a-z0-9` replaced by `-`, trimmed, at most 40 characters,
   `dashboard` when empty. The date is today in the cadence's zone.
 - The email, audit and events are those of a report run; the email footer names the schedule.
+
+## Alerts and clean-up (#893)
+
+<!-- --- #893 report schedule alerts -->
+- **Two notices, one kind** (`report_schedule_problem`, in-app, email on by default, push off),
+  produced by the event-hook rules (ADR 0076). A schedule **paused because its creator lost
+  access** (`report_schedule.paused`, reason `creator_no_access`) tells every `settings:manage`
+  member. A schedule whose **scheduled runs fail three times in a row** tells those members and the
+  schedule's creator (even without `settings:manage`).
+- **Three in a row**: the runner counts the latest `trigger = schedule` runs (one query, at most
+  four rows: one past the threshold, so the 4th failure is told apart from the 3rd) and puts `consecutive_failures`, `created_by` and `name` on the `run_failed` event.
+  The notice goes out once, on the run that makes three; a success, or a run refused for lost access, resets the count (it restarts after a resume). Manual runs
+  count 0 and never alert; runs refused with `creator_no_access` never alert (the pause notice
+  covers them).
+- **Stored files** are deleted 30 days after the run by a timer `report_schedule.file_expire`
+  armed when the run stores its file. Its subject is the **run** (`report_schedule_run`), never the
+  schedule: `arm_schedule` cancels every pending timer whose subject is the schedule, which would
+  cancel the clean-up on every edit. The handler refuses a key outside `report-schedules/`. Files of
+  earlier runs are not back-filled.
+<!-- --- end #893 -->
