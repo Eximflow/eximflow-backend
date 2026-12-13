@@ -109,6 +109,11 @@ async def test_opening_stock_is_a_lot_with_its_movement(
     assert seen["unit_cost"] is None
     assert seen["cost_currency"] is None
     assert lot["unit_cost"] == "2.4000"
+    for term in (lot["ref"], "OB-1", lot["product_sku"], lot["product_name"]):
+        found = ok(await client.get(LOTS, params={"q": term.lower()}, headers=ws.headers()))
+        assert [row["id"] for row in found["items"]] == [lot["id"]]
+    missing = ok(await client.get(LOTS, params={"q": "O%1"}, headers=ws.headers()))
+    assert not missing["items"]
 
 
 @pytest.mark.parametrize("field", ["product_id", "supplier_id"])

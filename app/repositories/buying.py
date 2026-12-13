@@ -205,7 +205,18 @@ def _lot_where(filters: LotFilters) -> list[ColumnElement[bool]]:
     if filters.q:
         pattern = _like(filters.q)
         where.append(
-            or_(Lot.ref.ilike(pattern, escape="\\"), Lot.batch_number.ilike(pattern, escape="\\"))
+            or_(
+                Lot.ref.ilike(pattern, escape="\\"),
+                Lot.batch_number.ilike(pattern, escape="\\"),
+                Lot.product_id.in_(
+                    select(Product.id).where(
+                        or_(
+                            Product.sku.ilike(pattern, escape="\\"),
+                            Product.name.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                ),
+            )
         )
     return where
 
