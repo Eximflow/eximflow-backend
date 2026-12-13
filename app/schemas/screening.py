@@ -111,6 +111,8 @@ class ScreeningRead(BaseModel):
     screened_names: list[str]
     screened_country: str | None
     lists: list[ScreenedList]
+    # Relative to current configuration. A clear result only applies to the versions used.
+    missing_list_codes: list[ScreeningListCode] = Field(default_factory=list)
     status: ScreeningStatus
     match_count: int
     pending_count: int

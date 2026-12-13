@@ -148,9 +148,15 @@ def _held(party: Party, matches: Sequence[ScreeningMatch]) -> HeldParty:
     )
 
 
-def _screening_read(screening: Screening) -> ScreeningRead:
+def _screening_read(screening: Screening, enabled: frozenset[str]) -> ScreeningRead:
+    used = {item["list_code"] for item in screening.lists}
     data = {
-        **{c: getattr(screening, c) for c in ScreeningRead.model_fields if c != "lists"},
+        **{
+            c: getattr(screening, c)
+            for c in ScreeningRead.model_fields
+            if c not in {"lists", "missing_list_codes"}
+        },
+        "missing_list_codes": sorted(enabled - used),
         "lists": [ScreenedList.model_validate(x) for x in screening.lists],
     }
     return ScreeningRead.model_validate(data)
@@ -238,7 +244,9 @@ class PartyScreeningService:
             cursor=cursor,
             limit=limit,
         )
-        return Page(items=[_screening_read(s) for s in rows], next_cursor=next_cursor)
+        return Page(
+            items=[_screening_read(s, self._enabled) for s in rows], next_cursor=next_cursor
+        )
 
     async def party_screenings(
         self, party_id: uuid.UUID, *, cursor: str | None = None, limit: int | None = None
@@ -258,7 +266,7 @@ class PartyScreeningService:
     async def _detail(self, screening: Screening) -> ScreeningDetail:
         matches = await self._r.matches.for_screenings([screening.id])
         return ScreeningDetail(
-            **_screening_read(screening).model_dump(),
+            **_screening_read(screening, self._enabled).model_dump(),
             matches=[_match_read(m) for m in matches],
         )
 
@@ -342,6 +350,10 @@ class PartyScreeningService:
             if matches
             else copy.SCREENING["screened_clear"].format(name=party.legal_name, lists=lists_text)
         )
+        missing = sorted(self._enabled - {x.list_code.value for x in result.lists})
+        if missing:
+            warning = copy.SCREENING["partial"].format(lists=", ".join(missing))
+            summary = f"{summary[: 499 - len(warning)]} {warning}"
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.CREATE,
