@@ -405,6 +405,9 @@ async def test_list_filters(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert await refs(client, ws, q=a["ref"].lower()) == {a["ref"]}
     assert await refs(client, ws, q="acme") == {a["ref"]}
     assert await refs(client, ws, q="maersk") == {c["ref"]}
+    for port in ("innsa", "DEHAM", "Hamburg"):
+        assert await refs(client, ws, q=port) == {a["ref"], b["ref"], c["ref"]}
+    assert await refs(client, ws, q="not-a-port") == set()
     assert await refs(client, ws, q="BK777") == {c["ref"]}
     assert await refs(client, ws, q="3054383") == {b["ref"]}
     assert await refs(client, ws, q="%") == set()  # LIKE wildcards are literal
