@@ -48,6 +48,10 @@ class StubCompose:
         self.calls.append(("preview", data))
         return "<p>preview</p>"
 
+    async def preview_pdf(self, data: Any) -> bytes:
+        self.calls.append(("preview_pdf", data))
+        return b"%PDF-draft"
+
     async def html(self, generated_id: uuid.UUID) -> str:
         return "<p>stored</p>"
 
@@ -139,6 +143,22 @@ async def test_generate_needs_documents_write(
         "/api/v1/documents/generate", json={"type": "PI", "sales_order_id": str(uuid.uuid4())}
     )
     assert r.status_code == code
+
+
+async def test_draft_pdf_content_negotiation(
+    app: FastAPI, client: httpx.AsyncClient, stubs: Any
+) -> None:
+    as_role(app, Role.VIEWER)
+    response = await client.post(
+        "/api/v1/documents/generate/preview",
+        headers={"Accept": "application/pdf"},
+        json={"type": "QUOTATION", "quotation_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("attachment")
+    assert "no-store" in response.headers["cache-control"]
+    assert response.content == b"%PDF-draft"
 
 
 async def test_html_responses_carry_a_strict_policy(

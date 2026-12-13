@@ -72,14 +72,24 @@ async def generate_document(
     "/documents/generate/preview",
     response_class=HTMLResponse,
     dependencies=READ,
-    responses={200: {"content": {"text/html": {}}}},
+    responses={200: {"content": {"text/html": {}, "application/pdf": {}}}},
     openapi_extra=screens("DOC-04", "PI-02", "PO-03", "QUO-04"),
 )
 async def preview_document(
-    data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
-) -> HTMLResponse:
-    """The HTML a generation would produce; nothing is numbered, stored or proposed."""
+    request: Request, data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
+) -> Response:
+    """Preview HTML, or PDF when explicitly requested, without numbering or storing a draft."""
     _not_the_letter(data)  # --- #291
+    if request.headers.get("accept", "").strip().lower() == "application/pdf":
+        return Response(
+            content=await service.preview_pdf(data),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": 'attachment; filename="preview.pdf"',
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     return html_response(await service.preview(data))
 
 
