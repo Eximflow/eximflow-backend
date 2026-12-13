@@ -27,7 +27,7 @@
   {% if totals.discount %}<tr><th>{{ t.totals.discount }}</th><td class="num">-{{ m.f("totals.discount", totals.discount) }}</td></tr>{% endif %}
   {% if totals.freight %}<tr><th>{{ t.totals.freight }}</th><td class="num">{{ m.f("totals.freight", totals.freight) }}</td></tr>{% endif %}
   {% if totals.insurance %}<tr><th>{{ t.totals.insurance }}</th><td class="num">{{ m.f("totals.insurance", totals.insurance) }}</td></tr>{% endif %}
-  <tr><th>{{ t.totals.total_currency | fill(currency=terms.currency) }}</th><td class="num"><strong>{{ m.f("invoice.amount", totals.amount) }}</strong></td></tr>
+  <tr style="border-top:1.5pt solid #111;font-size:11pt"><th style="font-size:10pt">{{ t.totals.total_currency | fill(currency=terms.currency) }}</th><td class="num"><strong>{{ m.f("invoice.amount", totals.amount) }}</strong></td></tr>
 </table>
 <p class="declaration">{% if refs.valid_until %}{{ t.quotation.validity_until | fill(date=refs.valid_until) }}{% else %}{{ t.quotation.validity }}{% endif %}</p>
 {{ m.signature(seller, signatory) }}
