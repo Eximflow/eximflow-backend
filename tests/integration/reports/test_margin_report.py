@@ -138,7 +138,7 @@ async def test_ac1_matches_margin_endpoint(
     quiet = by_ref(await report(client, h, KEY))[await ref_of(client, usd, w.s2)]
     assert quiet["actual_margin"] is None
     assert quiet["variance_base"] is None
-    assert quiet["variance_driver"] == "none"
+    assert quiet["variance_driver"] is None
 
 
 async def test_ac2_below_costed(client: httpx.AsyncClient, usd: Workspace, w: World) -> None:
@@ -190,7 +190,7 @@ async def test_ac5_groups(client: httpx.AsyncClient, usd: Workspace, w: World) -
     assert revenue == [("USD", "3000.00")]
     by_driver = await report(client, h, KEY, group_by="variance_driver")
     blocks = {g["key"]: g for g in by_driver["groups"]}
-    assert {k: g["count"] for k, g in blocks.items()} == {"freight": 1, "none": 1}
+    assert {k: g["count"] for k, g in blocks.items()} == {"freight": 1, None: 1}
     assert blocks["freight"]["label"] == "Freight"
     assert total(blocks["freight"], "revenue_base") == [("USD", "1800.00")]
     assert total(blocks["freight"], "actual_cost_base") == [("USD", "2100.00")]
