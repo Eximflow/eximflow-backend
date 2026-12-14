@@ -37,6 +37,10 @@
 {% if buyer_wording.marks_note %}<p class="marks-note buyer-wording" style="white-space: pre-line">{{ buyer_wording.marks_note }}</p>
 {% endif %}
 <table class="totals grid">
+  {% if totals.subtotal %}<tr><th>{{ t.totals.subtotal }}</th><td class="num">{{ m.f("totals.subtotal", totals.subtotal) }}</td></tr>{% endif %}
+  {% if totals.discount %}<tr><th>{{ t.totals.discount }}</th><td class="num">-{{ m.f("totals.discount", totals.discount) }}</td></tr>{% endif %}
+  {% if totals.freight %}<tr><th>{{ t.totals.freight }}</th><td class="num">{{ m.f("totals.freight", totals.freight) }}</td></tr>{% endif %}
+  {% if totals.insurance %}<tr><th>{{ t.totals.insurance }}</th><td class="num">{{ m.f("totals.insurance", totals.insurance) }}</td></tr>{% endif %}
   <tr><th>{{ t.ci.total_value | fill(incoterm=terms.incoterm, currency=terms.currency) }}</th><td class="num"><strong>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</strong></td></tr>
   {% if layout.amount_in_words and amount_words %}<tr><th colspan="2">{{ t.buyer_variant.total_in_words }} {{ amount_words }}</th></tr>{% endif %}
   {% if totals.advance_received %}<tr><th>{{ t.ci.less_advance | fill(currency=terms.currency) }}</th><td class="num">{{ m.f("totals.advance_received", totals.advance_received) }}</td></tr>

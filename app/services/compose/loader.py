@@ -367,6 +367,15 @@ class SnapshotLoader:
             )
         loaded = await self.company_extras(doc_type, loaded)
         loaded = await self.pack_form(doc_type, loaded, purpose)  # --- #679 (refuses first), #680
+        # Use the same shipment share as the customs invoice before calculating the bank draw.
+        if doc_type in ADVANCE_DOC_TYPES and loaded.shipment is not None:
+            lines = loaded.master.lines
+            if lines and all(line.amount is not None for line in lines):
+                totals = await self._order_charges(loaded)
+                if totals is not None:
+                    loaded = replace(
+                        loaded, master=loaded.master.model_copy(update={"totals": totals})
+                    )
         loaded = await self.bill_extras(doc_type, loaded, language)
         loaded = await self.document_extras(doc_type, loaded, language)
         loaded = await self.si_draft(doc_type, loaded)  # --- #233
