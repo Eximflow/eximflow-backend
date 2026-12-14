@@ -203,6 +203,18 @@ def assess(
     checks.extend(_line_checks(rows, per_row, lines))
     checks.extend(_container_checks(rows, lines, contents, container_numbers or {}))
     checks.extend(_gaps(rows))
+    # A single override must also agree with the other total calculated from the rows.
+    if (
+        declared.gross_kg is not None
+        and declared.net_kg is not None
+        and declared.gross_kg < declared.net_kg
+    ):
+        checks.append(
+            Check(
+                PackingCheck.GROSS_TOTAL_BELOW_NET,
+                copy.PACKING_CHECKS["gross_total_below_net"],
+            )
+        )
     checks.extend(_override_checks(computed, o))
     return Assessment(per_row, computed, declared, tuple(checks))
 
