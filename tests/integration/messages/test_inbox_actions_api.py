@@ -271,3 +271,27 @@ async def test_save_attachment_refusals(
         f"{INBOX}/messages/{mid3}/attachments/{text}/save", json=target, headers=viewer
     )
     assert r.status_code == 403
+
+
+async def test_repeated_inbox_save_dedupes_other_on_the_same_trade_record(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    b = await buyer(client, ws)
+    a = await shipment(client, ws, b.party)
+    other = await shipment(client, ws, b.party)
+    _, mid, aid = await thread(
+        ws, party_id=b.party, storage=storage, attachment=("po.pdf", "application/pdf", pdf())
+    )
+    url = f"{INBOX}/messages/{mid}/attachments/{aid}/save"
+
+    async def save(sid: str, status: int) -> str:
+        response = await client.post(
+            url, json={"subject_type": "shipment", "subject_id": sid}, headers=ws.headers()
+        )
+        doc = await ok(response, status)
+        assert doc["document_type_code"] == "OTHER"
+        return str(doc["id"])
+
+    first = await save(a["id"], 201)
+    assert await save(other["id"], 201) != first
+    assert await save(a["id"], 200) == first
