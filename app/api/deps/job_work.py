@@ -12,6 +12,7 @@ from app.core.access_policy import FieldClass, SensitiveResource, field_visible
 from app.core.tenancy import TenantContext
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.buying import BuyingRepositories
+from app.repositories.identity import TenantRepository
 from app.repositories.job_work import JobWorkRepository
 from app.repositories.payments import FxRateRepository
 from app.repositories.reliability import TimerRepository
@@ -33,6 +34,7 @@ async def get_job_work_service(
         ctx,
         JobWorkRepositories(
             orders=JobWorkRepository(db),
+            tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
             timers=TimerRepository(db),

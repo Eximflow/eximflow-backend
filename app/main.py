@@ -280,8 +280,14 @@ def create_app() -> FastAPI:
 
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-    FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,readyz")
+    FastAPIInstrumentor.instrument_app(app, excluded_urls=OTEL_EXCLUDED_URLS)
     return app
+
+
+# --- #222 public share: no trace span for the public share page, whose path carries the token.
+# Comma-separated regexes searched in the request URL (OpenTelemetry `excluded_urls`).
+OTEL_EXCLUDED_URLS = "healthz,readyz,api/v1/public/shares"
+# --- end #222
 
 
 app = create_app()

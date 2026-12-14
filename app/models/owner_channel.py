@@ -36,7 +36,13 @@ class UserChannel(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "user_channels"
     __table_args__ = (
         enum_check("channel", UserChannelKind),
-        CheckConstraint(f"address ~ '{E164_PATTERN}'", name="address_e164"),
+        # #1076: a link revoked past the retention window is blanked, never deleted.
+        CheckConstraint(f"address IS NULL OR address ~ '{E164_PATTERN}'", name="address_e164"),
+        CheckConstraint(
+            "(address IS NULL) = (address_erased_at IS NOT NULL)"
+            " AND (address_erased_at IS NULL OR revoked_at IS NOT NULL)",
+            name="erased_only_when_revoked",
+        ),
         CheckConstraint(
             "(verification_hash IS NULL) = (verification_expires_at IS NULL)",
             name="verification_pair",
@@ -64,8 +70,9 @@ class UserChannel(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     channel: Mapped[str] = mapped_column(String(16))
-    # E.164, e.g. "+971501234567".
-    address: Mapped[str] = mapped_column(String(16))
+    # E.164, e.g. "+971501234567". NULL only once erased (`address_erased_at`), which needs a
+    # revoked link.
+    address: Mapped[str | None] = mapped_column(String(16), default=None)
     # HMAC-SHA256 hex of the one-time code, with its expiry; both NULL when none is pending.
     verification_hash: Mapped[str | None] = mapped_column(String(64), default=None)
     verification_expires_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -83,6 +90,8 @@ class UserChannel(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     # --- #124 (migration 0907): the member's last message from this number; free text is allowed
     # within 24 hours of it (WhatsApp's service window), templates otherwise.
     last_inbound_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- #1076 (migration 0914): when the number and verification data were blanked.
+    address_erased_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class MemberChannelPref(

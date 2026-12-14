@@ -54,6 +54,7 @@ from app.models.buying import (
     VendorBillLine,
 )
 from app.models.entity import Location
+from app.models.job_work import JobWorkReceiptLine
 from app.models.master_list import MasterListEntry
 from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine
 from app.models.party import Party
@@ -205,7 +206,18 @@ def _lot_where(filters: LotFilters) -> list[ColumnElement[bool]]:
     if filters.q:
         pattern = _like(filters.q)
         where.append(
-            or_(Lot.ref.ilike(pattern, escape="\\"), Lot.batch_number.ilike(pattern, escape="\\"))
+            or_(
+                Lot.ref.ilike(pattern, escape="\\"),
+                Lot.batch_number.ilike(pattern, escape="\\"),
+                Lot.product_id.in_(
+                    select(Product.id).where(
+                        or_(
+                            Product.sku.ilike(pattern, escape="\\"),
+                            Product.name.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                ),
+            )
         )
     return where
 
@@ -926,6 +938,19 @@ class BuyingLookupRepository:
         )
         return {
             r[0]: SubjectRef(r[0], r[1], r[2] is None) for r in (await self.db.execute(stmt)).all()
+        }
+
+    async def job_receipts(
+        self, ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID]]:
+        if not ids:
+            return {}
+        line = JobWorkReceiptLine
+        stmt = select(line.lot_id, line.order_id, line.receipt_id).where(line.lot_id.in_(ids))
+        return {
+            lot: (order, receipt)
+            for lot, order, receipt in (await self.db.execute(stmt)).all()
+            if lot is not None
         }
 
     async def receipt_refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:

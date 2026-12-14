@@ -92,3 +92,26 @@ Each appends its modules to the import allow-list in `tests/api/test_ops_contrac
 - Staff access needs three things at once (organisation, allow-list row, fresh second factor);
   losing any one closes `/ops` for that person, and an unset staff organisation closes it for all.
 - Operator management is CLI-only until a write route is specified.
+
+## #169 regulatory watch: fetch, detection and AI proposals
+
+- **Sources.** `GET/POST /ops/v1/reg-sources`, `GET/PATCH /ops/v1/reg-sources/{id}` (PATCH with
+  `If-Match`); writes audited (`reg_source.created` / `reg_source.updated`). `schedule` is display
+  text built from `fetch_interval_hours`. URLs pass the outbound URL guard when saved.
+- **Fetching** (`app/clients/web_fetch/`): SSRF guard on every hop with pinned addresses, robots.txt
+  (RFC 9309), 5 MB, 20 s, html/pdf/xml/json only. Robots refusal sets `blocked_by_terms`, other
+  failures `failing`.
+- **Detection without AI.** A copy whose SHA-256 differs from the last is stored (object storage,
+  key by hash) as a `reg_snapshots` row with `changed = true`: the "source changed" item, listed by
+  `GET /ops/v1/reg-changes`. Unchanged copies are not stored again.
+- **Schedules** are timers in the platform workspace (`regwatch.check` per source,
+  `regwatch.collect` per batch step); handlers enqueue worker tasks (`app/workers/regwatch.py`).
+- **AI** (`regulatory_watch` switch, `AI_REGULATORY_WATCH_ENABLED`; migration 0915 widens the
+  settings CHECK): `reg_relevance` then `reg_change_extract` in batch mode; the second opinion is a
+  second batch of `reg_change_extract` with `exclude_family=` the first answer's family. Targets
+  are datum paths built from the pack (`<PACK>.realisation.period_months`,
+  `<PACK>.parameters.<key>`, `app/services/regwatch/targets.py`). Code drops a proposal whose quote
+  is not verbatim in the stored page (whitespace runs count as one space), whose target does not
+  resolve, or whose value equals the current one.
+- **Billing.** `UsageMeter.record` records nothing for the platform workspace, so platform runs
+  never use an allowance or credits.

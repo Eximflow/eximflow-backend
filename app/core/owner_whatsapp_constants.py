@@ -50,6 +50,8 @@ class OwnerWhatsAppPurpose(StrEnum):
 
     LINK_CODE = "link_code"
     ALERT = "alert"
+    # --- #125 phone approvals: the answer to a tapped approval button.
+    REPLY = "reply"
 
 
 class OwnerTemplate(StrEnum):
@@ -60,6 +62,9 @@ class OwnerTemplate(StrEnum):
 
     LINK_CODE = "link_code"
     ALERT = "owner_alert"
+    # --- #125 phone approvals: summary, amount, recipient, record ref, what to do; quick-reply
+    # buttons in tier A.
+    APPROVAL_CARD = "approval_card"
 
 
 # Linking (contract of #124).

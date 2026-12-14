@@ -97,5 +97,56 @@ async def reject(
     return approval
 
 
+# --- #125 phone approvals (ADR 0210 §7): step-up links and deciding through one.
+from app.api.deps.phone_approvals import (  # noqa: E402
+    get_second_factor_age,
+    get_step_up_service,
+)
+from app.core.problem_codes import problems  # noqa: E402
+from app.core.problem_codes.phone_approvals import NOT_PHONE_ELIGIBLE  # noqa: E402
+from app.schemas.phone_approval import StepUpDecision, StepUpLink  # noqa: E402
+from app.services.phone_approval_service import StepUpService  # noqa: E402
+
+
+@router.post(
+    "/{approval_id}/step-up",
+    response_model=StepUpLink,
+    operation_id="start_approval_step_up",
+    summary="A short-lived link to decide this approval after re-verifying identity",
+    openapi_extra={**screens("AI-02", "AI-15"), **problems(NOT_PHONE_ELIGIBLE)},
+)
+async def start_approval_step_up(
+    approval_id: uuid.UUID,
+    actor: CurrentUser = Depends(DECIDE),
+    service: StepUpService = Depends(get_step_up_service),
+) -> StepUpLink:
+    """A one-time link (15 minutes) for this member; 409 `not_phone_eligible` for approvals that
+    are never decided from the phone (bank details, payments, filings, deletion)."""
+    return await service.start(approval_id, actor)
+
+
+@router.post(
+    "/{approval_id}/step-up/decide",
+    response_model=ApprovalRead,
+    operation_id="decide_approval_step_up",
+    summary="Approve or reject through a step-up link (second factor re-verified recently)",
+    openapi_extra=screens("AI-02", "AI-15"),
+)
+async def decide_approval_step_up(
+    approval_id: uuid.UUID,
+    body: StepUpDecision,
+    response: Response,
+    actor: CurrentUser = Depends(DECIDE),
+    age: int | None = Depends(get_second_factor_age),
+    service: StepUpService = Depends(get_step_up_service),
+) -> ApprovalRead:
+    """403 `phone_step_up_required` until the session's second factor is re-verified; 409
+    `phone_token_invalid` for an unknown, expired, used or someone else's link. Then the normal
+    approve or reject."""
+    approval = await service.decide(approval_id, body, actor, second_factor_age_minutes=age)
+    response.headers["ETag"] = etag_for(approval.version)
+    return approval
+
+
 # Where app/api/v1/router.py includes this module's routers (#799).
 ROUTER_ORDER: Final[int] = 470

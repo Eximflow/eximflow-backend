@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import Select, Text, cast, exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +18,7 @@ from app.core.money_constants import AdvanceStatus
 from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.rules_constants import DiscrepancyStatus, Severity
 from app.core.sell_constants import TERMS_SHEET_LIVE
+from app.core.shipment_constants import ShipmentStatus
 from app.models.check import Discrepancy
 from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.document import Document, DocumentField
@@ -60,6 +61,7 @@ from app.repositories.party import ContactRepository, PartyAddressRepository
 from app.repositories.product import ProductDGRepository
 from app.repositories.quality import QualityRepositories
 from app.repositories.shipment import ShipmentRepositories
+from app.validators.iso import minor_units
 
 
 class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
@@ -226,6 +228,30 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
     # --- end #680
 
 
+def _held_share(
+    held: Decimal, currency: str, shipment_id: uuid.UUID, weights: dict[uuid.UUID, Decimal]
+) -> Decimal:
+    """Split by cargo value in stable shipment order, assigning each minor unit once."""
+    if shipment_id not in weights or not held:
+        return Decimal(0)
+    if len(weights) == 1:
+        return held
+    total = sum(weights.values(), Decimal(0))
+    if not total:
+        # No priced cargo yet. Keep the advance held until there is a basis for splitting.
+        return Decimal(0)
+    digits = minor_units(currency)
+    unit = Decimal(1).scaleb(-2 if digits is None else -digits)
+    before = Decimal(0)
+    for sid, weight in weights.items():
+        if sid == shipment_id:
+            # Round cumulative shares so adjacent slices agree even for odd cents.
+            end = (held * (before + weight) / total).quantize(unit, rounding=ROUND_HALF_UP)
+            return end - (held * before / total).quantize(unit, rounding=ROUND_HALF_UP)
+        before += weight
+    return Decimal(0)
+
+
 class ComposeLookupRepository(BaseRepository[SalesOrder]):
     """Read-only master data the context is built from."""
 
@@ -343,11 +369,13 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
     async def advance_for_shipment(
         self, sales_order_id: uuid.UUID, currency: str, shipment_id: uuid.UUID
     ) -> Decimal:
-        """Advances received for the order in `currency` (ADR 0121) that this shipment's invoice
-        deducts: every live advance (held or applied; released ones are given back), less what
-        was applied to invoices of the order's other shipments."""
-        live = (
-            select(OrderAdvance.id)
+        """Print active applications first, then apportion held money without applying it.
+
+        ADR 0121 keeps the unapplied balance in receipt currency. Explicit applications
+        already carry the conversion to invoice currency. Read both in one snapshot.
+        """
+        held = (
+            select(func.coalesce(func.sum(OrderAdvance.amount - OrderAdvance.applied_amount), 0))
             .where(
                 OrderAdvance.sales_order_id == sales_order_id,
                 OrderAdvance.currency == currency,
@@ -355,23 +383,40 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
             )
             .scalar_subquery()
         )
-        received = select(func.coalesce(func.sum(OrderAdvance.amount), 0)).where(
-            OrderAdvance.sales_order_id == sales_order_id,
-            OrderAdvance.currency == currency,
-            OrderAdvance.status != AdvanceStatus.RELEASED.value,
-        )
-        elsewhere = (
-            select(func.coalesce(func.sum(PaymentAllocation.amount), 0))
-            .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
+        applied = (
+            select(Invoice.shipment_id, func.sum(PaymentAllocation.invoice_amount).label("amount"))
+            .join(PaymentAllocation, PaymentAllocation.invoice_id == Invoice.id)
+            .join(OrderAdvance, OrderAdvance.id == PaymentAllocation.advance_id)
             .where(
-                PaymentAllocation.advance_id.in_(live),
+                OrderAdvance.sales_order_id == sales_order_id,
+                OrderAdvance.status != AdvanceStatus.RELEASED.value,
+                Invoice.currency == currency,
                 PaymentAllocation.reversed_at.is_(None),
-                Invoice.shipment_id.is_distinct_from(shipment_id),
             )
+            .group_by(Invoice.shipment_id)
+            .subquery()
         )
-        total: Decimal = (await self.db.execute(received)).scalar_one()
-        used: Decimal = (await self.db.execute(elsewhere)).scalar_one()
-        return max(Decimal(total) - Decimal(used), Decimal(0))
+        stmt = (
+            select(Shipment.id, Shipment.value_amount, applied.c.amount, held)
+            .outerjoin(applied, applied.c.shipment_id == Shipment.id)
+            .where(
+                Shipment.sales_order_id == sales_order_id,
+                Shipment.archived_at.is_(None),
+                Shipment.status != ShipmentStatus.CANCELLED.value,
+                or_(Shipment.value_currency == currency, Shipment.value_currency.is_(None)),
+            )
+            .order_by(Shipment.created_at, Shipment.id)
+        )
+        weights: dict[uuid.UUID, Decimal] = {}
+        rows = (await self.db.execute(stmt)).tuples().all()
+        if not rows:
+            return Decimal(0)
+        for sid, value, allocated, _ in rows:
+            if allocated is None:
+                weights[sid] = value or Decimal(0)
+            elif sid == shipment_id:
+                return Decimal(allocated)
+        return _held_share(rows[0][3], currency, shipment_id, weights)
 
     async def current_documents(self, shipment_id: uuid.UUID) -> builtins.list[Document]:
         stmt = (

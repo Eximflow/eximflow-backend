@@ -153,6 +153,14 @@ class PackChangeProposal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "effective_to IS NULL OR effective_to >= effective_from", name="effective_range"
         ),
         Index("ix_pack_change_proposals_pack_status", "pack", "status"),
+        # --- #169: one proposal per datum per fetched copy (redelivered steps write nothing).
+        Index(
+            "uq_pack_change_proposals_snapshot_target",
+            "snapshot_id",
+            "target_key",
+            unique=True,
+            postgresql_where=text("snapshot_id IS NOT NULL"),
+        ),
     )
 
     version: Mapped[int] = mapped_column(default=1, server_default=text("1"))

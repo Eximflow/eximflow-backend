@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -80,6 +81,8 @@ class NormalizedMessage:
     language: str | None = None
     # The body is incomplete (Outlook events carry no body); the ingest step fetches the message.
     needs_fetch: bool = False
+    # --- #659 member WhatsApp: the member who sent or forwarded it to the EximFlow number.
+    sent_by_user_id: uuid.UUID | None = None
 
 
 # ---------------------------------------------------------------- helpers

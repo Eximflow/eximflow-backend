@@ -229,6 +229,33 @@ async def test_declared_totals_print_and_need_a_reason(
     assert pl["can_finalize"] is True
 
 
+async def test_gross_override_below_computed_net_blocks_finalize_after_reload(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await booked(client, ws)
+    path = f"{URL}/{w['id']}/packing-list"
+    packages = rows(w["line"]["id"])
+    await call(
+        client,
+        ws,
+        "PUT",
+        path,
+        {
+            "packages": packages,
+            "total_gross_weight_kg": "19800",
+            "override_reason": "Scale ticket",
+        },
+    )
+    draft = await call(client, ws, "GET", path)
+    assert draft["can_finalize"] is False
+    assert [c["code"] for c in draft["checks"] if c["blocking"]] == ["gross_total_below_net"]
+    response = await client.post(f"{path}/finalize", headers=ws.headers())
+    assert response.status_code == 409
+    assert response.json()["details"]["checks"][0]["code"] == "gross_total_below_net"
+    corrected = await call(client, ws, "PUT", path, {"packages": packages})
+    assert corrected["can_finalize"] is True
+
+
 async def test_packing_list_guards(client: httpx.AsyncClient, ws: Workspace) -> None:
     w = await booked(client, ws)
     sid = w["id"]

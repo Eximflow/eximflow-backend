@@ -121,6 +121,9 @@ async def route_alerts(scope: HookScope, ctx: TenantContext, event: DomainEvent)
                 "params": [title[:1024], (body or title)[:1024]],
                 "text": text[:ALERT_TEXT_MAX],
                 "summary": title[:300],
+                # --- #125 phone approvals: the record, so an approval alert becomes a card.
+                "subject_type": draft.subject_type,
+                "subject_id": str(draft.subject_id) if draft.subject_id else None,
             }
             key = f"owner-whatsapp:{draft.key}:{recipient}"[:200]
             hold = quiet_hold_until(
@@ -205,6 +208,11 @@ class _Item(BaseModel):
     params: list[str] = []
     text: str | None = None
     alert_kind: str | None = None
+    # --- #125 phone approvals
+    membership_id: uuid.UUID | None = None
+    notification_kind: str | None = None
+    subject_type: str | None = None
+    subject_id: uuid.UUID | None = None
 
 
 class OwnerWhatsAppSender:
@@ -217,6 +225,10 @@ class OwnerWhatsAppSender:
         self._sessions = sessions
         self._port = port
         self._language = language
+        # --- #125 phone approvals: an approval alert goes as an approval card.
+        from app.services.phone_approval_service import PhoneApprovalCards
+
+        self._cards = PhoneApprovalCards(sessions)
 
     @property
     def kinds(self) -> frozenset[str]:
@@ -236,13 +248,47 @@ class OwnerWhatsAppSender:
             raise SendError("malformed owner whatsapp item", retryable=False) from exc
         free_text = await self._check(ctx, item)
         try:
-            receipt = await self._deliver(item, free_text, idempotency_key)
+            receipt = await self._card(ctx, item, idempotency_key) or await self._deliver(
+                item, free_text, idempotency_key
+            )
         except OwnerWhatsAppError as exc:
             raise SendError(str(exc), retryable=exc.retryable) from exc
         return SendResult(provider=None, provider_message_id=receipt.provider_message_id)
 
+    async def _card(self, ctx: TenantContext, item: _Item, key: str) -> SendReceipt | None:
+        """--- #125 phone approvals: an `approval_waiting` alert about a pending approval goes as
+        the `approval_card` template (buttons or a step-up link by tier); None: the plain alert."""
+        if (
+            item.purpose is not OwnerWhatsAppPurpose.ALERT
+            or item.notification_kind != "approval_waiting"
+            or item.subject_type != "approval"
+            or item.subject_id is None
+            or item.membership_id is None
+        ):
+            return None
+        card = await self._cards.card(
+            ctx,
+            approval_id=item.subject_id,
+            membership_id=item.membership_id,
+            user_channel_id=item.user_channel_id,
+        )
+        if card is None:
+            return None
+        return await self._port.send_template(
+            item.to,
+            OwnerTemplate.APPROVAL_CARD.value,
+            card.params,
+            card.buttons,
+            language=self._language,
+            idempotency_key=key,
+        )
+
     async def _deliver(self, item: _Item, free_text: bool, key: str) -> SendReceipt:
-        if item.purpose is OwnerWhatsAppPurpose.ALERT and free_text and item.text:
+        if (
+            item.purpose in (OwnerWhatsAppPurpose.ALERT, OwnerWhatsAppPurpose.REPLY)
+            and free_text
+            and item.text
+        ):
             return await self._port.send_text_in_window(item.to, item.text, idempotency_key=key)
         return await self._port.send_template(
             item.to,
@@ -267,6 +313,8 @@ class OwnerWhatsAppSender:
                 if link.verification_hash is None:
                     raise SendError("link_code_stale", retryable=False, code="recipient_changed")
                 return False
+            if item.purpose is OwnerWhatsAppPurpose.REPLY:  # --- #125: answer to a tapped button
+                return in_service_window(link.last_inbound_at, clock.now())
             target = (await OwnerChannelDirectory(s).whatsapp_targets([item.user_id])).get(
                 item.user_id
             )

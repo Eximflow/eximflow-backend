@@ -103,14 +103,14 @@ LINE_GROUP: Final[dict[str, str]] = {
 }
 
 
-def variance_and_driver(read: MarginRead) -> tuple[Decimal | None, str]:
+def variance_and_driver(read: MarginRead) -> tuple[Decimal | None, str | None]:
     """Costed cost less actual cost, plus the realised FX (a gain adds, a loss takes off), and the
     group whose lines (or the FX) move it most. Null unless both sides have cost lines; `none` when
     the variance is zero. The groups are built from the margin's own cost lines, so they add up to
     the variance."""
     costed, actual = _cost_sum(read, "costed"), _cost_sum(read, "actual")
     if costed is None or actual is None:
-        return None, "none"
+        return None, None
     diffs: dict[str, Decimal] = {g: ZERO for g in DRIVER_ORDER}
     for line in read.lines:
         group = LINE_GROUP.get(line.key)

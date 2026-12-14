@@ -17,6 +17,7 @@ from app.core.ai_credit_policy import over_cap, runaway_cap
 from app.core.ai_credits import ZERO
 from app.core.ai_features import (
     MASTER_KEY,
+    PLATFORM_ONLY_FEATURES,
     SETTING_KEYS,
     SHADOW_FEATURES,
     AIFeature,
@@ -35,6 +36,7 @@ from app.core.config import get_settings
 from app.core.constants import AuditAction
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import PLATFORM_TENANT_ID
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker
 from app.models.ai_feature import AIFeatureSetting
@@ -218,6 +220,10 @@ class AIFeatureService:
         if not decision.enabled:
             raise disabled_error(decision)
 
+    def _is_platform(self) -> bool:
+        """The platform system workspace (#169): the only one that sees platform-only features."""
+        return self._ctx.tenant_id == PLATFORM_TENANT_ID
+
     async def overview(self) -> AIFeaturesRead:
         rows = {r.feature: r for r in await self._repo.list(limit=len(SETTING_KEYS))}
         switches = {k: r.enabled for k, r in rows.items()}
@@ -229,6 +235,8 @@ class AIFeatureService:
         credits = await self._credit_pause() if self._deployment.ai_enabled else NO_CREDIT_PAUSE
         features = []
         for feature in AIFeature:
+            if feature in PLATFORM_ONLY_FEATURES and not self._is_platform():  # --- #169
+                continue
             d = decide(
                 feature,
                 self._deployment,
@@ -287,7 +295,9 @@ class AIFeatureService:
         """Set the workspace's switch for `key` (a feature, or `all`) to `off`, `shadow` or `on`
         (`enabled` is the older on/off form). Turning off always works; anything else works only
         within what the deployment allows, and `shadow` only for features that can run in it."""
-        if key not in SETTING_KEYS:
+        if key not in SETTING_KEYS or (  # --- #169 platform-only features
+            key in PLATFORM_ONLY_FEATURES and not self._is_platform()
+        ):
             raise NotFoundError(
                 copy.AI_FEATURE_ERRORS["unknown"].format(key=key[:40]),
                 details={"code": "ai_feature_unknown"},

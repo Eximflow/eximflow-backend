@@ -76,7 +76,15 @@ class ApprovalRepository(BaseRepository[Approval]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_locked(self, approval_id: uuid.UUID) -> Approval | None:
-        stmt = select(Approval).where(Approval.id == approval_id).with_for_update()
+        # populate_existing (#1081): if this session already holds the approval, the row read
+        # after waiting for the lock must replace its stale fields (a second concurrent decision
+        # would otherwise still see `pending` and decide again).
+        stmt = (
+            select(Approval)
+            .where(Approval.id == approval_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def pending_for_subject(self, subject_type: str, subject_id: uuid.UUID) -> list[Approval]:
@@ -88,8 +96,9 @@ class ApprovalRepository(BaseRepository[Approval]):
                 Approval.status == "pending",
             )
             .with_for_update()
-            # Closing them when the record changes is a system effect (#631).
-            .execution_options(entity_scope=False)
+            # Closing them when the record changes is a system effect (#631); populate_existing
+            # so rows this session already holds are re-read under the lock (#1081).
+            .execution_options(entity_scope=False, populate_existing=True)
         )
         return list((await self.db.execute(stmt)).scalars())
 
@@ -104,7 +113,12 @@ class ApprovalRepository(BaseRepository[Approval]):
         return found
 
     async def by_outbox_item(self, outbox_item_id: uuid.UUID) -> Approval | None:
-        stmt = select(Approval).where(Approval.outbox_item_id == outbox_item_id).with_for_update()
+        stmt = (
+            select(Approval)
+            .where(Approval.outbox_item_id == outbox_item_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)  # fresh under the lock (#1081)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     def _filtered(

@@ -730,6 +730,62 @@ items:
     anchors:
       - {path: app/packs/in_/customs.py, text: "the fields ICES matches for the IGST refund"}
   # --- end #648
+  # --- #485 India job work
+  - id: IN-JOB-WORK-RETURN
+    country: IN
+    topic: "Job-work return periods (CGST Act s.143(1), (3), (4) and the proviso)"
+    assumed: "Inputs sent to a job worker must come back (or be supplied from the job worker's premises) within one year, published as 365 days; capital goods within three years, published as 1095 days; moulds, dies, jigs, fixtures and tools have no deadline; the Commissioner may extend by up to one year (inputs) or two years (capital goods), not tracked per issue."
+    used_in: "IN pack job_work_return_days (due_back_on and the job_work.return_due reminder on each job-work issue) and pack parameters job_work_return_period_inputs, job_work_return_period_capital_goods, job_work_return_exempt_goods, job_work_return_period_extension."
+    why: "A wrong period shows a wrong due-back date; material kept past the real deadline is deemed supplied on the day it was sent, with tax and interest due."
+    source: "CGST Act 2017 s.143 (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter21/section143_v1.00.html), read 2026-12-12: s.143(1)(a) 'bring back inputs, after completion of job work or otherwise, or capital goods, other than moulds and dies, jigs and fixtures, or tools, within one year and three years, respectively, of their being sent out'; proviso 'the period of one year and three years may, on sufficient cause being shown, be extended by the Commissioner for a further period not exceeding one year and two years respectively' (inserted by Act 31 of 2018 w.e.f. 01-02-2019); s.143(3) and (4) deem the goods supplied 'on the day when the said inputs [capital goods] were sent out'. One year as 365 days and three years as 1095 days is our reading (a leap day in the period is not added)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:parameter:job_work_return_period_inputs"}
+      - {data: "pack:IN:parameter:job_work_return_period_capital_goods"}
+      - {data: "pack:IN:parameter:job_work_return_exempt_goods"}
+      - {data: "pack:IN:parameter:job_work_return_period_extension"}
+  - id: IN-JOB-WORK-CHALLAN
+    country: IN
+    topic: "Job-work challan particulars (CGST Rules r.45(1)-(2) and r.55(1))"
+    assumed: "Goods go to the job worker under a challan issued by the principal carrying the nine r.55(1) particulars; the JOB_WORK_CHALLAN document type is listed as required on every India job-work order."
+    used_in: "IN pack job_work_document_types (required_documents on job-work orders) and pack parameter job_work_challan_contents."
+    why: "A missing particular makes the challan defective in a GST audit; the follow-up that generates the challan will print these fields."
+    source: "CGST Rules r.45 (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule45_v1.00.html), read 2026-12-12: r.45(1) 'The inputs, semi-finished goods or capital goods shall be sent to the job worker under the cover of a challan issued by the principal'; r.45(2) 'The challan issued by the principal to the job worker shall contain the details specified in rule 55'. CGST Rules r.55 (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule55_v1.00.html), read 2026-12-12: r.55(1)(b) 'transportation of goods for job work', particulars (i) date and number of the delivery challan to (ix) signature."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:parameter:job_work_challan_contents"}
+  - id: IN-ITC04
+    country: IN
+    topic: "FORM GST ITC-04 period and due date (CGST Rules r.45(3), Notification 35/2021-CT)"
+    assumed: "From 1 October 2021: half-yearly (April-September, October-March) for a principal whose aggregate turnover in the preceding financial year exceeds INR 5 crore, annual otherwise; due by the 25th of the month after the period."
+    used_in: "Pack parameters job_work_itc04_frequency and job_work_itc04_due_day (the ITC-04 file follow-up will use them)."
+    why: "A wrong period or due day makes the principal file late or for the wrong period."
+    source: "CGST Rules r.45(3) and Explanation (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule45_v1.00.html), read 2026-12-12: 'shall be included in FORM GST ITC-04 furnished for that period on or before the twenty-fifth day of the month succeeding the said period'; 'specified period' means '(a) the period of six consecutive moths commencing on the 1st day of April and the 1st day of October in respect of a principal whose aggregate turnover during the immediately preceding financial year exceeds five crore rupees; and (b) a financial year in any other case'. Notification 35/2021-Central Tax of 24-09-2021 (https://cbic-gst.gov.in/pdf/central-tax/notfctn-35-central-tax-english-2021.pdf), read 2026-12-12: para 2(4) amends r.45(3) 'with effect from the 1st day of October, 2021'. Commissioner's extensions of the due date are not tracked."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:parameter:job_work_itc04_frequency"}
+      - {data: "pack:IN:parameter:job_work_itc04_due_day"}
+  - id: IN-EWB-JOB-WORK
+    country: IN
+    topic: "E-way bill for inter-State job work (CGST Rules r.138(1) proviso)"
+    assumed: "Goods sent by a principal in one State or Union territory to a job worker in another need an e-way bill whatever the consignment value, generated by the principal or the registered job worker."
+    used_in: "Pack parameter job_work_eway_bill_interstate."
+    why: "Relying on the INR 50,000 threshold for an inter-State job-work movement leaves the goods without a required e-way bill."
+    source: "CGST Rules r.138 (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter16/rule138_v1.00.html), read 2026-12-12: r.138(1) third proviso 'Provided also that where goods are sent by a principal located in one State or Union territory to a job worker located in any other State or Union territory, the e-way bill shall be generated either by the principal or the job worker, if registered, irrespective of the value of the consignment'."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:parameter:job_work_eway_bill_interstate"}
+  - id: IN-JOB-WORK-WASTE
+    country: IN
+    topic: "Waste and scrap from job work (CGST Act s.143(5))"
+    assumed: "Waste and scrap generated during job work may be supplied on payment of tax by a registered job worker directly from its place of business, or by the principal if the job worker is not registered."
+    used_in: "Pack parameter job_work_waste_and_scrap."
+    why: "Scrap supplied by the wrong person is a supply without the right tax payer."
+    source: "CGST Act 2017 s.143(5) (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter21/section143_v1.00.html), read 2026-12-12: 'any waste and scrap generated during the job work may be supplied by the job worker directly from his place of business on payment of tax, if such job worker is registered, or by the principal, if the job worker is not registered'."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:parameter:job_work_waste_and_scrap"}
+  # --- end #485
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN
@@ -2309,6 +2365,18 @@ items:
       - {path: app/clients/owner_whatsapp/base.py, text: "Meta signs the raw body"}
       - {path: app/core/owner_whatsapp_constants.py, text: "the final template names"}
       - {path: app/core/config.py, text: "per-member language once templates exist"}
+  # --- #659 member WhatsApp
+  - id: ENG-MEMBER-WHATSAPP-FORWARDS
+    country: global
+    topic: Member WhatsApp forwards (Meta Cloud API) message shape
+    assumed: "A forwarded message carries context.forwarded / context.frequently_forwarded, a media caption is in <type>.caption, voice notes arrive as audio/ogg (codecs=opus) and exported chats as text/plain or application/zip."
+    used_in: "Member WhatsApp channel (#659): forwards stored without a sender, captions as message text, file names for media without one."
+    why: A missed forwarded flag would record the member as the sender of someone else's message; a wrong caption field loses the text references are found in.
+    source: "Meta WhatsApp Cloud API webhook payload docs and an approved business account, once the vendor adapter is built (ADR 0217 §12 item 2)."
+    expert: engineer
+    anchors:
+      - {path: app/clients/owner_whatsapp/base.py, text: "Meta Cloud API marks forwards"}
+      - {path: app/services/member_whatsapp/forwards.py, text: "Meta Cloud API's forwarded flags"}
   - id: ENG-INDIAMART-PUSH-ACK
     country: global
     topic: IndiaMART Lead Manager push acknowledgement
@@ -2672,6 +2740,7 @@ items:
     anchors:
       - {path: docs/adr/0210-*.md, text: "Clerk reverification"}
       - {path: docs/plans/AI-agentic.md, text: "step-up` with Clerk reverification"}
+      - {path: app/services/phone_approval_service.py, text: "Clerk reverification of a session"}
   - id: ENG-MCP-AUTH
     country: global
     topic: MCP server authorisation
@@ -5719,6 +5788,59 @@ items:
     anchors:
       - {path: app/packs/in_/gstr1.py, text: "the refund error a shipping bill date or port code mismatch causes"}
   # --- end #864
+  # --- #867 tax refund claims
+  - id: IN-GST-RFD01-ZERO-RATED
+    country: IN
+    topic: Rule 89(4) refund of unutilised ITC on zero-rated supplies under LUT
+    assumed: "Refund = (C + D) x Net ITC / Adjusted Total Turnover, where C is the lower of the goods exported without payment of tax and 1.5 times the value of like goods supplied domestically (Notification 16/2020-CT), D the zero-rated services on a payments-received basis, Net ITC the credit on inputs and input services; claims are computed on the combined ITC, not per tax head; the refund rests on CGST Act s.54(3)(i) (zero-rated supplies without payment of tax)."
+    used_in: The ITC refund calculator and the working kept on each refund claim (IN_ITC_ZERO_RATED, screen INC-05).
+    why: A wrong formula or definition overstates or understates the claim the exporter files and the amount shown as owed by the government.
+    source: "CBIC, CGST Rules 2017 as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf), read 2026-12-12: r.89(4) formula and (A)-(F), (C) as substituted by Notification 16/2020-CT; Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: Explanation to r.89(4) (export value = lower of shipping bill FOB and invoice value). The current consolidated text (taxinformation.cbic.gov.in) did not open; later amendments not checked. CGST Act s.54(3)(i) not read (cited in legal_basis to verify)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_refund_scheme:IN_ITC_ZERO_RATED"}
+  - id: IN-GST-RFD01-INVERTED
+    country: IN
+    topic: Rule 89(5) refund of unutilised ITC on an inverted duty structure
+    assumed: "Maximum refund = {inverted turnover x Net ITC / Adjusted Total Turnover} - {tax payable on it x (Net ITC / ITC availed on inputs and input services)}, Net ITC being the credit on inputs only; applies to applications filed on or after 05.07.2022; a negative result is no refund; the refund rests on CGST Act s.54(3)(ii) (inverted duty structure)."
+    used_in: The ITC refund calculator and the working kept on each refund claim (IN_ITC_INVERTED_DUTY, screen INC-05).
+    why: A wrong formula overstates or understates an inverted-duty refund claim.
+    source: "Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: para 8(d) substitution in r.89(5); Circular 181/13/2022-GST (https://cbic-gst.gov.in/pdf/Circular-181-13-2022-GST-Clarification-refund-related-issues-10112022.pdf), read 2026-12-12: applies to applications filed on or after 05.07.2022; CGST Rules as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf): r.89(5) Explanation (a) Net ITC on inputs. The chapter 15/27 restriction of Notification 09/2022-CT(Rate) is not modelled. CGST Act s.54(3)(ii) not read (cited in legal_basis to verify)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_refund_scheme:IN_ITC_INVERTED_DUTY:2022-07-05.."}
+  - id: IN-GST-REFUND-STAGES
+    country: IN
+    topic: GST refund stage documents and deadlines
+    assumed: "RFD-01 application (ARN), RFD-02 acknowledgement, RFD-03 deficiency memo (a fresh application follows), RFD-04 provisional order, RFD-05 payment order, RFD-06 sanction or rejection, RFD-08 show-cause notice with an RFD-09 reply within 15 days (counted from the notice date here), RFD-01W withdrawal; 90 % provisional refund for zero-rated supplies (CGST Act s.54(6)) and the order within 60 days (s.54(7))."
+    used_in: The stage documents shown on refund claims and the default reply date of a show-cause notice (INC-05).
+    why: A wrong reply window shows a deadline later than the law's, and the claim can be rejected without a reply.
+    source: "CBIC, CGST Rules 2017 as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf), read 2026-12-12: r.90(2), r.90(3), r.90(5), r.91(2)-(3), r.92(3) ('within a period of fifteen days of the receipt of such notice'). The CGST Act s.54(6)-(7) was not read; the reply days count from receipt, not from the notice's date."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gst_refunds.py, text: "the fifteen days run from the receipt"}
+      - {path: app/packs/in_/gst_refunds.py, text: "the stage documents against the current rules"}
+  - id: IN-GST-REFUND-LEDGER-CAP
+    country: IN
+    topic: Refund capped by the electronic credit ledger balances
+    assumed: The claimable amount is the least of the formula amount, the electronic credit ledger balance at the end of the tax period (after its GSTR-3B) and the balance when filing.
+    used_in: The `claimable` step and `limited_by` of the ITC refund calculator (INC-05).
+    why: Without the cap the claim shown is more than the portal lets the exporter file.
+    source: "Circular 125/44/2019-GST (https://cbic-gst.gov.in/pdf/circular-cgst-125.pdf), read 2026-12-12: para 37 (least of the three amounts; formula on the combined central, state/UT and integrated tax ITC). Not checked whether a later circular changed para 37."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gst_refunds.py, text: "Circular 125/44/2019-GST para 37 is still how the portal caps"}
+  - id: IN-GST-REFUND-ROUNDING
+    country: IN
+    topic: Rounding of the refund amount
+    assumed: The refund is computed at full precision and rounded once to 2 decimals, half up.
+    used_in: Every amount of the ITC refund calculator's working (INC-05).
+    why: If the portal rounds to the rupee, the claimable amount shown differs from the one filed by up to a rupee.
+    source: Not found on an official page; check the GST portal's RFD-01 computation (tutorial.gst.gov.in refund pages) or a filed claim.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gst_refunds.py, text: "whether the portal rounds the refund to the rupee"}
+  # --- end #867
 
 
   # --- ADR 0217 (member channel)
@@ -5803,6 +5925,88 @@ items:
     anchors:
       - {path: app/packs/in_/programmes.py, text: "IGST refund account is an INR account"}
   # --- end #880
+  # --- #224 billing tax
+  - id: IN-OWN-GST-RATE
+    country: IN
+    topic: GST rate on EximFlow's own subscription
+    assumed: "EximFlow's subscription supplied in India bears GST at 18%: CGST 9% + SGST/UTGST 9% intra-state, IGST 18% inter-state."
+    used_in: Tax lines on EximFlow's own subscription invoices (`app/services/billing/tax.py`).
+    why: A wrong rate over- or under-charges every Indian customer and leaves EximFlow owing the difference.
+    source: "Notification 11/2017-Central Tax (Rate) as issued 28.06.2017 (https://gstcouncil.gov.in/sites/default/files/2024-05/download_4.pdf), read 2026-12-12: entry 21(ii) Heading 9983 'Other professional, technical and business services other than (i) above' at 9 per cent, and 17(ii) Heading 9973 IP right in IT software at 9 per cent. Notification 8/2017-Integrated Tax (Rate) as amended up to 01.04.2019 (https://gstcouncil.gov.in/sites/default/files/2024-02/8-rate_notification-igst-01.04.2019.pdf), read 2026-12-12: entry 21(ii) at 18 per cent; that copy is an updated version that states it 'has no legal binding or force'. The Gazette text, later amendments (including the 2025 rate amendments) and the State/UT tax notifications were not read; the chartered accountant confirms the current rate."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "GST rate on EximFlow's subscription"}
+  - id: IN-OWN-SAC
+    country: IN
+    topic: SAC code of EximFlow's own subscription
+    assumed: "The SAC code is one of 998314, 998315 or 997331; the code isn't picked."
+    used_in: SAC candidates on EximFlow's own subscription invoices.
+    why: The invoice must carry the right service code; the wrong one can mean the wrong rate.
+    source: "Annexure to Notification 11/2017-Central Tax (Rate), Scheme of Classification of Services (https://gstcouncil.gov.in/sites/default/files/2024-05/notification11-cgst-annexure.pdf), read 2026-12-12: 998314 'Information technology design and development services', 998315 'Hosting and information technology infrastructure provisioning services', 997331 'Licensing services for the right to use computer software and databases'. The chartered accountant picks one."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "the SAC code of EximFlow's subscription"}
+  - id: IN-OWN-PLACE-OF-SUPPLY
+    country: IN
+    topic: Place of supply and intra/inter-state for EximFlow's subscription in India
+    assumed: "The place of supply is a registered buyer's location (its GSTIN's state code), else the buyer's address on record, else EximFlow's location; same state as EximFlow's GSTIN means CGST + SGST, otherwise IGST."
+    used_in: Choosing CGST + SGST or IGST on EximFlow's own invoices.
+    why: The wrong split means tax paid to the wrong government and a fresh invoice for the customer.
+    source: "IGST Act s.12(2), s.7(3), s.8(2) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chapterv/section12_v1.00.html, .../chapteriv/section7_v1.00.html, .../chapteriv/section8_v1.00.html), read 2026-12-12. That no s.12(3)-(14) rule applies to the subscription, and that the GSTIN's first two digits are the state code (no official GSTIN format read), are to confirm."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "place of supply in India: registered buyer's location"}
+  - id: IN-OWN-EXPORT-OF-SERVICES
+    country: IN
+    topic: EximFlow's subscription to a buyer outside India as a zero-rated export of services
+    assumed: "A subscription sold to a buyer outside India is an export of services (place of supply the recipient's location) and is invoiced under LUT without IGST, with the LUT legend; whether payment and establishment conditions hold is checked by EximFlow's operations team."
+    used_in: The EXPORT_LUT treatment and the `export_conditions_check` flag on EximFlow's own invoices.
+    why: If a condition fails, the supply is taxable at 18% and the tax is owed with interest.
+    source: "IGST Act s.2(6), s.13(2) and (12), s.16(1)(a) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chapteri/section2_v1.00.html, .../chapterv/section13_v1.00.html, .../chaptervii/section16_v1.00.html), read 2026-12-12. Which s.13 sub-section applies to the subscription is to confirm."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "export of services: IGST Act s.2(6) conditions"}
+  - id: IN-OWN-TAX-ROUNDING
+    country: IN
+    topic: Rounding of GST on EximFlow's own invoices
+    assumed: "Each tax line is rounded to the currency's minor unit (paise for INR), half up."
+    used_in: Tax line amounts on EximFlow's own invoices.
+    why: A rounding rule that differs from the return can leave paise differences between the invoice and GSTR-1.
+    source: "Neither Notification 11/2017-Central Tax (Rate) nor 8/2017-Integrated Tax (Rate), read 2026-12-12, states a rounding rule. The chartered accountant confirms."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "tax per line rounded to 2 decimal places"}
+  - id: IN-OWN-LUT-VALIDITY
+    country: IN
+    topic: Letter of Undertaking validity for EximFlow's exports of services
+    assumed: "An LUT covers only the financial year (1 April to 31 March) it is furnished for, from the date set in BILLING_SELLER_LUT_VALID_FROM; without a current LUT an export of services is invoiced on payment of IGST at 18% (EXPORT_IGST_PAID) and the refund is claimed later."
+    used_in: Choosing EXPORT_LUT or EXPORT_IGST_PAID on EximFlow's own invoices to buyers outside India.
+    why: Invoicing without IGST on a lapsed LUT leaves the tax owed with interest.
+    source: "Notification 37/2017-Central Tax (https://www.gstcouncil.gov.in/sites/default/files/2024-04/notfctn-37-central-tax-english.pdf), read 2026-12-12: condition (ii), the LUT 'shall be furnished ... for a financial year in the annexure to FORM GST RFD-11'. CGST Rules r.96A(1) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html), read 2026-12-12: the LUT is furnished prior to export. The April-March financial year and the IGST-paid fallback were not read on an official page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "an LUT covers one financial year"}
+  - id: GLOBAL-OWN-REVERSE-CHARGE
+    country: global
+    topic: EU and UK reverse charge on EximFlow's subscription
+    assumed: "A business buyer in the EU or the UK accounts for the VAT under the reverse charge (wording 'Reverse charge: the customer accounts for VAT'); a buyer without a VAT number raises a registration review for EximFlow's operations team. Northern Ireland (XI) gets the UK note: its services follow UK VAT."
+    used_in: Destination notes and the `registration_review` flag on EximFlow's own invoices.
+    why: Selling to consumers there can make EximFlow liable to register from the first sale (EU OSS, UK).
+    source: "Seen only in GLOBAL_PLAN §5.10 and ticket #224; no official EU or UK source was read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/_global/own_services.py, text: "EU and UK buyer reverse charge"}
+  - id: GLOBAL-OWN-REGISTRATION
+    country: global
+    topic: Registration of a foreign B2B seller of digital services in Saudi Arabia, the UAE and the Philippines
+    assumed: "A foreign seller of digital services may need to register in Saudi Arabia, the UAE or the Philippines even when it sells only to businesses; every invoice to a buyer there raises a registration review."
+    used_in: The `registration_review` flag on EximFlow's own invoices.
+    why: An unregistered seller may owe tax and penalties there.
+    source: "Seen only in GLOBAL_PLAN §5.10; no official Saudi, UAE or Philippine source was read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/_global/own_services.py, text: "Saudi Arabia, the UAE and the Philippines may need registration"}
+  # --- end #224
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

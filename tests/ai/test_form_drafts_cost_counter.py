@@ -281,7 +281,10 @@ async def test_ac2_quotation_line_matching() -> None:
     r = await run(DraftKind.COST_SHEET, QUOTE, fields, current=current)
     assert "lines.0.quotation_line_id" not in r.values
     assert "lines.0.quotation_line_id" not in r.missing
-    assert Decimal(r.values["lines.0.unit_cost"]) == Decimal("1180")
+    # #1093: the Sorbitol cost is about LINE1, not the person's LINE2 row: it goes to a new row.
+    assert not any(p.startswith("lines.0.") for p in r.values)
+    assert r.values["lines.1.quotation_line_id"] == str(LINE1)
+    assert Decimal(r.values["lines.1.unit_cost"]) == Decimal("1180")
     # The person's own catalogue product picks the line.
     current = {"lines": [{"product_id": str(GLYCERINE)}]}
     r = await run(

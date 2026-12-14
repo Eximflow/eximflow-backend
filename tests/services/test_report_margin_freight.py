@@ -89,8 +89,8 @@ def test_the_variance_is_the_sum_of_the_groups_and_bank_charges_fall_in_other() 
 def test_no_variance_no_driver_and_unknown_without_both_sides() -> None:
     same = {"freight": "300.00"}
     assert variance_and_driver(read(same, dict(same))) == (D("0.00"), "none")
-    assert variance_and_driver(read(same, {})) == (None, "none")
-    assert variance_and_driver(read({}, same)) == (None, "none")
+    assert variance_and_driver(read(same, {})) == (None, None)
+    assert variance_and_driver(read({}, same)) == (None, None)
     # Offsetting differences leave a zero variance: nothing to blame.
     zero = variance_and_driver(
         read({"freight": "100.00", "inland": "100.00"}, {"freight": "150.00", "inland": "50.00"})

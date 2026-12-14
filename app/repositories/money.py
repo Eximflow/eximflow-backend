@@ -76,7 +76,8 @@ class AdvanceRepository(BaseRepository[OrderAdvance]):
     async def get_one(self, advance_id: uuid.UUID, *, lock: bool = False) -> OrderAdvance | None:
         stmt = select(OrderAdvance).where(OrderAdvance.id == advance_id)
         if lock:
-            stmt = stmt.with_for_update()
+            # Re-read under the lock even if this session holds the row already (#1081).
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def search(

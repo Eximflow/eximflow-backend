@@ -153,7 +153,8 @@ class InvoiceRepository(BaseRepository[Invoice]):
     async def get_one(self, invoice_id: uuid.UUID, *, lock: bool = False) -> Invoice | None:
         stmt = select(Invoice).where(Invoice.id == invoice_id)
         if lock:
-            stmt = stmt.with_for_update()
+            # Re-read under the lock even if this session holds the row already (#1081).
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def ref_taken(self, ref: str) -> bool:
@@ -188,7 +189,13 @@ class InvoiceRepository(BaseRepository[Invoice]):
 
     async def lock_many(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Invoice]:
         """Row locks in id order, so two allocations over the same invoices can't deadlock."""
-        stmt = select(Invoice).where(Invoice.id.in_(ids)).order_by(Invoice.id).with_for_update()
+        stmt = (
+            select(Invoice)
+            .where(Invoice.id.in_(ids))
+            .order_by(Invoice.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)  # fresh under the lock (#1081)
+        )
         return {i.id: i for i in (await self.db.execute(stmt)).scalars()}
 
     def _where(self, f: InvoiceFilters) -> builtins.list[ColumnElement[bool]]:
@@ -512,7 +519,8 @@ class PaymentRepository(BaseRepository[PaymentReceived]):
     async def get_one(self, payment_id: uuid.UUID, *, lock: bool = False) -> PaymentReceived | None:
         stmt = select(PaymentReceived).where(PaymentReceived.id == payment_id)
         if lock:
-            stmt = stmt.with_for_update()
+            # Re-read under the lock even if this session holds the row already (#1081).
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def search(

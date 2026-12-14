@@ -186,3 +186,12 @@ Orchestrator s18 decisions (2026-12-11), recorded by #876:
    past the cap may still be live), as `to_resolve` does for open rows.
 6. **Out of scope.** No accounting entry, no change to `payments_received` (an imported refund
    credit is a separate receipt), no alert kind, no Approvals draft (#671 drafts the letter).
+
+## #909 unpaid scrip sales
+
+- New kind `scrip_sale_unpaid` (last in the enum), action `chase_scrip_buyer`, subject type `scrip_sale` (the sale's movement id; not a `SubjectType`). Computed from records like #672's kinds (`NO_FEED_KINDS`, no alerts-feed alert); its `RawAlert.kind` is `scrip_expiring`, which only gates reading (`finance:read`).
+- Overdue only: a live transfer of a live scrip, `unpaid` or `part_paid`, with `payment_due_on` before the tenant's today. Amount = price minus received, in the scrip's currency, never converted. One line per sale; a member limited to entities gets none (scrips belong to no entity).
+- Key `scrip_sale_unpaid:scrip_sale:<movement id>:<currency>`.
+- The money counts once. A `scrip_expiring` row of a scrip that is `used` or `transferred` with an open sale is not resolved (it stays open; the snapshot looks again). When the sale is paid, that row resolves `recovered` as before.
+- A `scrip_sale_unpaid` row no longer produced: `recovered` when the sale is `paid` and the scrip never had a `scrip_expiring` row; `cleared` when it had one (counted there) and in every other case (reversed, archived, gone). Never `lost`.
+- Migration 0906 adds the kind to `ck_money_at_risk_items_kind_valid`.

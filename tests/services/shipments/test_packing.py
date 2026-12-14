@@ -202,6 +202,16 @@ def test_gaps_in_package_numbers_are_a_warning() -> None:
     ] == ["1"]
 
 
+@pytest.mark.parametrize(
+    "override", [Overrides(gross_kg=D("19999.9999")), Overrides(net_kg=D("20400.0001"))]
+)
+def test_single_override_cannot_put_gross_below_net(override: Overrides) -> None:
+    result = assess([row()], [line()], [], overrides=override)
+    assert not result.can_finalize
+    assert [c.code for c in result.checks if c.blocking] == [PackingCheck.GROSS_TOTAL_BELOW_NET]
+    assert assess([row()], [line()], [], overrides=Overrides(gross_kg=D("20000"))).can_finalize
+
+
 def test_declared_totals_override_and_are_reported() -> None:
     a = assess([row()], [line()], [], overrides=Overrides(gross_kg=D("20450")))
     assert a.declared.gross_kg == D("20450")

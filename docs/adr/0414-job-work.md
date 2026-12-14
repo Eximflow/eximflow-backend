@@ -138,3 +138,26 @@ days before and on the day: a notification (kind `expiry_reminder`) to members w
 The ITC-04 export and the challan document (India pack, E07); supply straight from the job
 worker's premises; moves from one job worker to another; costing roll-up into product cost (E09);
 charging service-bill lines to a job work order through allocations.
+
+## Amendment 1 (2026-12-11, #485)
+
+- **A third goods class, `tools`** ("Moulds, dies, jigs, fixtures and tools"). The class
+  `capital_goods` used to cover moulds, dies and jigs, so a pack giving capital goods a period
+  would also put that deadline on a mould. India's CGST Act s.143(1)(a) and (4) exclude moulds and
+  dies, jigs and fixtures, and tools from the one- and three-year limits, so they need their own
+  class. The class is jurisdiction-neutral: each pack decides its period, and a pack without an
+  entry for it returns None through the existing lookup. No service, timer or hook code changed.
+- **India's values** (`app/packs/in_/job_work.py`): 365 days for `input`, 1095 for
+  `capital_goods`, none for `tools`; `job_work_documents()` is `["JOB_WORK_CHALLAN"]`. The facts
+  behind them (s.143 periods, the exclusion and the Commissioner's extension power, the r.55
+  challan particulars, the r.45(3) ITC-04 period and due day, the r.138 inter-State e-way bill
+  rule, s.143(5) waste and scrap) are pack parameters with official CBIC sources, each still to
+  verify (verify register `IN-JOB-WORK-*`, `IN-ITC04`, `IN-EWB-JOB-WORK`). Extensions are
+  published only; no per-issue extension is kept.
+- **The challan type row**: migration 0913 seeds `JOB_WORK_CHALLAN` ("Job work challan",
+  category `transport`, pack `IN`, `we_generate = false`), upload/attach only until the compose
+  follow-up generates it. The generated-document CHECK lists are not extended.
+- **Downgrade**: 0913 maps `tools` issues to `capital_goods` (rows stay, the class is coarser),
+  restores the two-value CHECK, retypes stored challans to `OTHER` and removes the row.
+- Still out of scope: the ITC-04 file (period register + pack file hook) and the generated r.55
+  challan, both follow-up tickets.

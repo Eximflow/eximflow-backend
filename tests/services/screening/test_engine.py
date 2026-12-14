@@ -10,9 +10,10 @@ from decimal import Decimal
 from typing import Any
 
 from app.core.screening_constants import MatchType, ScreeningListCode
-from app.models.sanctions import ScreeningListVersion
+from app.models.sanctions import Screening, ScreeningListVersion
 from app.repositories.sanctions import CandidateName
 from app.services.screening.engine import NameScreener, versions_key
+from app.services.screening.service import _screening_read
 
 VERSION = ScreeningListVersion(
     id=uuid.uuid4(),
@@ -20,6 +21,39 @@ VERSION = ScreeningListVersion(
     version_label="synthetic-9",
     published_at=datetime(2026, 12, 1, tzinfo=UTC),
 )
+
+
+def test_screening_coverage_reports_missing_enabled_lists_for_each_run() -> None:
+    enabled = frozenset({"us_csl", "uk_sl", "eu_fsf", "ca_sema", "au_dfat"})
+    run = Screening(
+        id=uuid.uuid4(),
+        party_id=uuid.uuid4(),
+        trigger="manual",
+        screened_names=["Synthetic"],
+        status="clear",
+        match_count=0,
+        pending_count=0,
+        confirmed_count=0,
+        is_latest=True,
+        screened_at=datetime(2026, 12, 1, tzinfo=UTC),
+        lists=[],
+    )
+    for code in ("us_csl", "uk_sl", "eu_fsf", "ca_sema", "au_dfat"):
+        run.lists.append(
+            {
+                "list_code": code,
+                "list_name": code,
+                "version_id": str(uuid.uuid4()),
+                "version_label": "1",
+            }
+        )
+        if code == "uk_sl":
+            assert _screening_read(run, enabled).missing_list_codes == [
+                "au_dfat",
+                "ca_sema",
+                "eu_fsf",
+            ]
+    assert _screening_read(run, enabled).missing_list_codes == []
 
 
 def _candidate(

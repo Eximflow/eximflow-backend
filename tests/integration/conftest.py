@@ -44,6 +44,7 @@ from app.repositories.reference import UpsertResult
 from app.schemas.auth import TenantProvision
 from app.seed.reference import load_reference
 from app.services.provisioning_service import ProvisioningService
+from tests.synthetic_tag import synthetic_tag
 
 ROOT = Path(__file__).resolve().parents[2]
 PG_IMAGE = "postgres:16.16-alpine"
@@ -405,7 +406,7 @@ async def provision_workspace(
 ) -> Workspace:
     """A new synthetic workspace (tenant + owner) on the database behind `sessions`. Not on the
     Early access plan (no AI credits) unless `early_access` (#707)."""
-    tag = uuid.uuid4().hex[:10]
+    tag = synthetic_tag()
     org, subject = f"org_{tag}", f"user_{tag}"
     tenant_id, owner_id = await ProvisioningService(sessions).provision(
         TenantProvision(

@@ -48,7 +48,7 @@ from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.ai_features import AIFeature, AIMode
 from app.core.approval_constants import ActionType, AutomationKey
-from app.core.constants import AIRunStatus, AuditAction, Channel, PartyRole, TaskQueueName
+from app.core.constants import AIRunStatus, AuditAction, PartyRole, TaskQueueName
 from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError, NotFoundError
 from app.core.intake_constants import (
@@ -66,10 +66,8 @@ from app.core.integration_constants import (
     MessageDirection,
     ReferenceKind,
     RiskFlag,
-    ThreadChannel,
 )
 from app.core.logging import get_logger
-from app.core.order_constants import RequirementSource
 from app.core.provenance import ContentProvenance, Provenance
 from app.core.shadow import SHADOW_PAYMENT_ADVICE_TASK, ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
@@ -94,6 +92,7 @@ from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalSettings
 from app.services.document_service import DocumentService
+from app.services.intake.channels import reply_channel, requirement_source
 from app.services.intake.commitments import resolve_due, zone
 from app.services.intake.drafts import ack_body, local_label
 from app.services.intake.language import detect_language
@@ -831,9 +830,7 @@ class IntakeGraph:
         completed = st.status is AnalysisStatus.COMPLETED and not st.held
         acknowledge = False
         if completed and cls.intent in ACK_INTENTS and st.thread_party_id is not None:
-            channel = (
-                Channel.EMAIL if st.msg.channel == ThreadChannel.EMAIL.value else Channel.WHATSAPP
-            )
+            channel = reply_channel(st.msg.channel)
             contact = await repos.lookup.reply_contact(
                 st.thread_party_id, st.msg.from_address, channel.value
             )
@@ -1109,9 +1106,7 @@ class IntakeGraph:
         detail = await service.create(
             RequirementCreate(
                 customer_id=customer_id,
-                source_channel=RequirementSource.WHATSAPP
-                if st.msg.channel == ThreadChannel.WHATSAPP.value
-                else RequirementSource.EMAIL,
+                source_channel=requirement_source(st.msg.channel),
                 source_message_id=st.message_id,
                 received_at=sent,
                 notes=copy.INTAKE["requirement_notes"].format(date=sent.date().isoformat()),
@@ -1162,7 +1157,7 @@ class IntakeGraph:
             summary=copy.INTAKE["ack_summary"].format(intent=intent_label, party=party_name)[:300],
             subject_type=SUBJECT,
             subject_id=thread.id,
-            channel=Channel(st.msg.channel),
+            channel=reply_channel(st.msg.channel),
             recipient_party_id=thread.party_id,
             recipient_contact_ids=[contact.id],
             payload={"subject": _reply_subject(st.msg.subject), "body": body},
@@ -1224,7 +1219,7 @@ def _reply_subject(subject: str | None) -> str | None:
 async def _recipient(repos: IntakeRepositories, thread: MessageThread, msg: _Msg) -> Contact | None:
     if thread.party_id is None:
         return None
-    channel = Channel.EMAIL if msg.channel == ThreadChannel.EMAIL.value else Channel.WHATSAPP
+    channel = reply_channel(msg.channel)
     return await repos.lookup.reply_contact(thread.party_id, msg.from_address, channel.value)
 
 

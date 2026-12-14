@@ -42,6 +42,8 @@ class NotificationKind(StrEnum):
     ENQUIRY_ASSIGNED = "enquiry_assigned"
     # --- #651 alerts feed: an alert was assigned to you (in-app; email off by default).
     ALERT_ASSIGNED = "alert_assigned"
+    # --- #893 report schedule alerts: paused because the creator lost access, or failing (in-app; email on by default)
+    REPORT_SCHEDULE_PROBLEM = "report_schedule_problem"
 
 
 class NotificationChannel(StrEnum):
@@ -189,3 +191,7 @@ EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.ENQUIRY_ASSIGN
 # recipient (`subject_id` = `report_schedule_runs.id`, payload `user_id`), ADR 0076 amendment 2.
 REPORT_SCHEDULE_RUN_EMAIL_SUBJECT = "report_schedule_run"
 # --- end #890
+
+# --- #893 report schedule alerts
+EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.REPORT_SCHEDULE_PROBLEM})
+# --- end #893

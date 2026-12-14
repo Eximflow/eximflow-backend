@@ -40,6 +40,7 @@ from app.packs.facts import (
     TaxTreatment,
 )
 from app.packs.gov_files import GovFileKind  # --- #339 government files
+from app.packs.tax_refunds import TaxRefundScheme  # --- #867 tax refund schemes
 from app.packs.tax_returns import TaxReturnKind  # --- #864 IGST refund pre-check
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
@@ -1012,6 +1013,9 @@ class CountryPack:
         # --- #864 IGST refund pre-check: after #339's, so no other fact's key changes.
         for return_kind in self.tax_return_kinds:
             yield key(return_kind, "tax_return", return_kind.code), return_kind
+        # --- #867 tax refund schemes: after #864's, so no other fact's key changes.
+        for refund in self.tax_refund_schemes:
+            yield key(refund, "tax_refund_scheme", refund.code), refund
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -1055,6 +1059,7 @@ class CountryPack:
             export_control_regimes=keep(self.export_control_regimes),  # --- #109
             gov_file_kinds=keep(self.gov_file_kinds),  # --- #339 government files
             tax_return_kinds=keep(self.tax_return_kinds),  # --- #864 IGST refund pre-check
+            tax_refund_schemes=keep(self.tax_refund_schemes),  # --- #867 tax refund schemes
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
@@ -1246,6 +1251,24 @@ class CountryPack:
         )
 
     # --- end #864
+
+    # --- #867 tax refund schemes: refunds of unutilised tax credit the pack's law allows.
+    # Empty: the pack declares none yet.
+    tax_refund_schemes: tuple[TaxRefundScheme, ...] = ()
+
+    def tax_refund_scheme(self, code: str, on: date | None = None) -> TaxRefundScheme | None:
+        """The tax refund scheme with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (
+                s
+                for s in self.tax_refund_schemes
+                if s.code == key and (on is None or s.in_force(on))
+            ),
+            None,
+        )
+
+    # --- end #867
 
 
 # ---------------------------------------------------------------------------------------------

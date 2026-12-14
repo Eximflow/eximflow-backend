@@ -13,7 +13,7 @@ not the read-only `Decimal4`. Every read carries an example that validates again
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
@@ -337,8 +337,43 @@ class DutyComputeResult(BaseModel):
 
 LandedCostBasis = Literal["value", "weight", "quantity"]
 LandedCostSourceKind = Literal[
-    "customs_job_charge", "freight_quote", "vendor_bill", "outgoing_payment"
+    "customs_job_charge",
+    "freight_quote",
+    "vendor_bill",
+    "outgoing_payment",
+    # --- #103 landed cost: goods value, duty lines and the declaration's insurance
+    "shipment_line",
+    "customs_duty_line",
+    "customs_declaration",
 ]
+# --- #103 landed cost: which part of the landed cost a source or an unconverted amount feeds.
+LandedCostComponent = Literal[
+    "goods_value",
+    "duty",
+    "non_recoverable_tax",
+    "recoverable_tax",
+    "freight",
+    "insurance",
+    "broker",
+    "port",
+    "bank",
+    "other",
+]
+# What has no record yet, so it counts as zero.
+LandedCostMissing = Literal["goods_value", "duty", "freight", "insurance", "bank"]
+LandedCostFlag = Literal["recoverability_unknown"]
+# Possible double counting, flagged and never excluded.
+LandedCostWarning = Literal[
+    "freight_in_goods_value", "insurance_in_goods_value", "destination_charges_overlap"
+]
+
+
+def _rate_str(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
+# An exchange rate as recorded (1 unit of the amount's currency in the landed-cost currency).
+FxRateOut = Annotated[Decimal, PlainSerializer(_rate_str, return_type=str, when_used="json")]
 
 
 class LandedCostAmounts(BaseModel):
@@ -370,6 +405,23 @@ class LandedCostSource(BaseModel):
     kind: LandedCostSourceKind
     id: uuid.UUID
     amount: Decimal4
+    # --- #103: the part of the landed cost it feeds (`amount` is in the landed-cost currency),
+    # and the rate that converted it with its date (1 and no date: already in that currency; the
+    # declaration's exchange rate is dated the declaration's day).
+    component: LandedCostComponent | None = None
+    rate: FxRateOut | None = None
+    rate_date: date | None = None
+
+
+class LandedCostUnconverted(BaseModel):
+    """#103: an amount with no recorded rate to the landed-cost currency: listed, left out of
+    every total, never guessed."""
+
+    kind: LandedCostSourceKind
+    id: uuid.UUID
+    component: LandedCostComponent
+    amount: Decimal4
+    currency: CurrencyCode
 
 
 class LandedCostRead(BaseModel):
@@ -418,13 +470,31 @@ class LandedCostRead(BaseModel):
                     "kind": "customs_job_charge",
                     "id": "0193a7c2-6f00-7000-8000-0000000000f1",
                     "amount": "8000.0000",
+                    "component": "broker",
+                    "rate": "1",
+                    "rate_date": None,
                 },
                 {
                     "kind": "vendor_bill",
                     "id": "0193a7c2-6f00-7000-8000-0000000000f2",
                     "amount": "42000.0000",
+                    "component": "freight",
+                    "rate": "83.25",
+                    "rate_date": "2026-11-28",
                 },
             ],
+            "missing": [],
+            "unconverted": [
+                {
+                    "kind": "customs_job_charge",
+                    "id": "0193a7c2-6f00-7000-8000-0000000000f3",
+                    "component": "port",
+                    "amount": "150.0000",
+                    "currency": "AED",
+                }
+            ],
+            "flags": [],
+            "warnings": ["freight_in_goods_value"],
         }
     )
 
@@ -435,3 +505,10 @@ class LandedCostRead(BaseModel):
     totals: LandedCostAmounts
     recoverable_tax: Decimal4
     sources: list[LandedCostSource]
+    # --- #103: costs with no record yet (counted as zero), amounts without a rate (left out of
+    # the totals) and warnings (`recoverability_unknown`: a levy the pack doesn't say is
+    # creditable, counted as non-recoverable tax).
+    missing: list[LandedCostMissing] = Field(default_factory=list)
+    unconverted: list[LandedCostUnconverted] = Field(default_factory=list)
+    flags: list[LandedCostFlag] = Field(default_factory=list)
+    warnings: list[LandedCostWarning] = Field(default_factory=list)

@@ -43,7 +43,7 @@ def _literal(prefix: str, snippet: str) -> str:
 
 
 def clear_downgrade_blockers_sync(conn: Connection) -> None:
-    """Delete, as the table owner, the rows 0460, 0491, 0498, 0610, 0612 and 0614 refuse to
+    """Delete, as the table owner, the rows 0460, 0491, 0498, 0610, 0612, 0614 and 0828 refuse to
     downgrade over (children that reference them with RESTRICT keys first); 0890's custom
     package-type codes on packings are rewritten to a Rec 21 code instead (keys stay intact)."""
     m0491, m0610, m0612, m0614 = (_migration(p) for p in ("0491", "0610", "0612", "0614"))
@@ -64,6 +64,8 @@ def clear_downgrade_blockers_sync(conn: Connection) -> None:
         ("approvals", f"DELETE FROM approvals WHERE {approvals}"),
         (m0610.TABLE, f"DELETE FROM {m0610.TABLE} WHERE {m0610.COLUMN} = '{m0610.VALUE}'"),
         *((t, f"DELETE FROM {t} WHERE {c}") for t, c in m0612.IN_USE.items() if t != "approvals"),
+        # --- #659 member WhatsApp: threads and messages on `whatsapp_member` (0828).
+        *((t, f"DELETE FROM {t} WHERE {c}") for t, c in _migration("0828").IN_USE.items()),
         ("tasks", f"DELETE FROM tasks WHERE source = '{m0491.ADDED}'"),
         (
             "job_work_order_bills",

@@ -800,3 +800,6 @@ It reapplies table rows (`| \``) only. When dev removed or rewrote the hunk's co
 
 ### Stack dependent tickets on the approved branch, not on dev (2026-12-12, s18)
 - 942→943→944, 694→695→697→(878, 879), 281→1027, 971→1043, 998→1058 were built on the parent's approved branch and reviewed with `git diff <parent>...HEAD`; the train merges the parent first. This kept them moving while the parent waited for a train.
+
+### A locked read must refresh the row, but never over unflushed changes (2026-12-12, s20, #1081)
+- `select(...).with_for_update()` (and `session.get(..., with_for_update=True)`) returns the object the session already holds with its OLD fields after waiting for the lock: a second concurrent decision still saw `pending` and decided again. Add `.execution_options(populate_existing=True)` to locks on decision/money paths. Our sessions run `autoflush=False`, so `populate_existing` silently discards unflushed changes to that row: flush before re-locking a row you changed. Prove it with two sessions (read, other session commits, then the locked read).

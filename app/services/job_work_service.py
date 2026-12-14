@@ -86,6 +86,7 @@ from app.models.notification import Notification
 from app.packs.base import CountryPack
 from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.identity import TenantRepository
 from app.repositories.job_work import JobWorkRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.payments import FxRateRepository
@@ -117,6 +118,7 @@ from app.services.payments.matching import FxRate
 from app.services.payments.money import fits_minor_unit
 from app.services.product_units import UnitConverter
 from app.services.stock_service import JobWorkLotIn, JobWorkStock
+from app.services.tenant_time import tenant_today
 from app.validators.iso import validate_currency
 
 if TYPE_CHECKING:
@@ -416,6 +418,7 @@ def _snapshot(order: JobWorkOrder) -> dict[str, Any]:
 @dataclass(frozen=True)
 class JobWorkRepositories:
     orders: JobWorkRepository
+    tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
     timers: TimerRepository
@@ -759,7 +762,7 @@ class JobWorkService:
             raise _conflict("not_editable", "not_issuable", status=order.status)
         if expected_version is not None:
             ensure_version(expected_version, order.version)
-        if data.issued_on > clock.now().date():
+        if data.issued_on > tenant_today(await self._r.tenants.get(self._ctx.tenant_id)):
             raise _unprocessable("future_date")
         product = await self._r.orders.product(data.product_id)
         if product is None:
@@ -868,7 +871,7 @@ class JobWorkService:
             raise _conflict("not_editable", "not_receivable", status=order.status)
         if expected_version is not None:
             ensure_version(expected_version, order.version)
-        if data.received_on > clock.now().date():
+        if data.received_on > tenant_today(await self._r.tenants.get(self._ctx.tenant_id)):
             raise _unprocessable("future_date")
         repo = self._r.orders
         issues = {i.id: i for i in (await repo.issues_for([order.id]))[order.id]}

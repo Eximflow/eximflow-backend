@@ -8,8 +8,8 @@ from tests.openapi_spec import openapi_spec
 
 def test_openapi_shows_the_caution_kind_and_in_grand_total() -> None:
     schemas = openapi_spec()["components"]["schemas"]
-    assert schemas["MoneyAtRiskKind"]["enum"][-1] == "proceeds_caution_risk"
-    assert schemas["SuggestedActionCode"]["enum"][-1] == "chase_buyer_before_limit"
+    assert "proceeds_caution_risk" in schemas["MoneyAtRiskKind"]["enum"]
+    assert "chase_buyer_before_limit" in schemas["SuggestedActionCode"]["enum"]
     total = schemas["MoneyAtRiskKindTotal"]
     assert total["properties"]["in_grand_total"]["type"] == "boolean"
     assert "in_grand_total" in total["required"]

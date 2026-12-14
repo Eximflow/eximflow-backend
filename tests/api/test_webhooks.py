@@ -30,7 +30,7 @@ def secrets(monkeypatch: pytest.MonkeyPatch, app: FastAPI) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "composio_webhook_secret", SecretStr(COMPOSIO_SECRET))
     monkeypatch.setattr(settings, "auth_webhook_secret", SecretStr(CLERK_SECRET))
-    app.dependency_overrides[get_queue] = FakeTaskQueue
+    app.dependency_overrides[get_queue] = lambda: FakeTaskQueue()
 
 
 def composio_headers(

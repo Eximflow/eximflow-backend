@@ -110,7 +110,7 @@ async def test_ac1_ac3_line_and_grand_total_once(client: httpx.AsyncClient, ws: 
     assert amounts(body["total"]) == [("USD", "12000.0000", 1)]
     assert Decimal(body["total"]["base"]) == Decimal("1008000")
     kinds = _kinds(body)
-    assert list(kinds)[-1] == KIND
+    assert KIND in kinds
     assert kinds[KIND]["in_grand_total"] is False
     assert (kinds[KIND]["count"], amounts(kinds[KIND]["total"])) == (
         1,

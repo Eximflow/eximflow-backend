@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.core.ai_features import AIFeature
+from app.core.ai_features import PLATFORM_ONLY_FEATURES, AIFeature
 from app.core.config import get_settings
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
@@ -58,7 +58,7 @@ async def test_ac4_listed_and_shadow_refused(
     r = await client.get(FEATURES, headers=viewer)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert len(body["features"]) == len(AIFeature)
+    assert len(body["features"]) == len(AIFeature) - len(PLATFORM_ONLY_FEATURES)  # #169
     f = feature(body, KEY)
     assert {k: f[k] for k in EXAMPLE} == EXAMPLE
     for part in ("name", "description", "manual"):

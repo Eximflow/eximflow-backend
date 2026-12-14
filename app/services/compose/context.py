@@ -1064,14 +1064,20 @@ def build_view(
 
     net_kg, gross_kg = weight_totals_kg(m.lines)
     total = goods_total(m)
+    # Only the presentation view changes. Trade records retain their exact quantity
+    # and UN/CEFACT unit, including when used in other regulatory documents.
+    buyer_quote = ctx.doc_type is ComposeDocType.QUOTATION
+    unit_labels = {"KGM": "kg", "GRM": "g", "TNE": "t", "LTR": "L", "MTR": "m", "MTQ": "m³"}
     lines = [
         {
             "no": line.line_no,
             "sku": line.sku or "",
             "description": line.description,
             "hs_code": line.hs_code or "",
-            "quantity": fmt.plain(line.quantity),
-            "unit": line.unit,
+            "quantity": f"{Decimal(fmt.plain(line.quantity)):,f}"
+            if buyer_quote
+            else fmt.plain(line.quantity),
+            "unit": unit_labels.get(line.unit, line.unit) if buyer_quote else line.unit,
             "packages": str(line.packages_count) if line.packages_count is not None else "",
             "package_type": line.package_type or "",
             "net_weight": _measure(line.net_weight),
@@ -1654,10 +1660,9 @@ def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> di
         out |= _line_fields(
             view, ("description", "hs_code", "quantity", "unit", "unit_price", "amount")
         )
-        if doc is ComposeDocType.PI:
-            for key in ("subtotal", "discount", "freight", "insurance"):
-                if view["totals"][key]:
-                    out[f"totals.{key}"] = view["totals"][key]
+        for key in ("subtotal", "discount", "freight", "insurance"):
+            if view["totals"][key]:
+                out[f"totals.{key}"] = view["totals"][key]
         if doc is ComposeDocType.CI and view["lc"]:
             out["lc.number"] = view["lc"]["number"]
             out["goods.description"] = view["goods"]["description"]

@@ -345,11 +345,13 @@ class JobWorkChargeBasis(StrEnum):
 
 
 class JobWorkGoodsClass(StrEnum):
-    """What was sent: inputs (raw material) or capital goods (moulds, dies, jigs). Packs give each
-    class its own return period (ADR 0414)."""
+    """What was sent: inputs (raw material, semi-finished goods), capital goods (machinery), or
+    moulds, dies, jigs, fixtures and tools. Packs give each class its own return period, or none
+    (ADR 0414)."""
 
     INPUT = "input"
     CAPITAL_GOODS = "capital_goods"
+    TOOLS = "tools"  # --- #485
 
 
 class JobWorkLineKind(StrEnum):

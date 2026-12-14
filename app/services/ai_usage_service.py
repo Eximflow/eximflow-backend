@@ -50,6 +50,7 @@ from app.core.ai_usage import (
 from app.core.constants import ActorType, AuditAction
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import PLATFORM_TENANT_ID
 from app.core.shadow import current_shadow
 from app.core.tenancy import TenantContext
 from app.core.usage_limits import EffectiveAllowance
@@ -173,6 +174,20 @@ class UsageMeter:
                 shadow=True,
             )
         tenant_id = self._ctx.tenant_id
+        if tenant_id == PLATFORM_TENANT_ID:
+            # --- #169: platform runs (regulatory watch) are never billable (ADR 0210 §9, ADR 0269
+            # §6): nothing is metered, no allowance or credit is used.
+            log.info("ai_usage_skipped_platform", meter=meter.value)
+            return UsageRecorded(
+                meter=meter,
+                idempotency_key=idempotency_key,
+                duplicate=False,
+                period=(occurred_at or clock.now()).date(),
+                quantity=ZERO,
+                overage=ZERO,
+                used=ZERO,
+                included=None,
+            )
         await self._repo.lock_key(tenant_id, idempotency_key)
         seen = await self._repo.by_key(idempotency_key)
         if seen is not None:

@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core import clock
 from app.core.constants import Role
@@ -259,6 +259,45 @@ async def test_ac1_material_not_in_stock_is_recorded_without_a_movement(
     assert order["balance"]["sent"] == "250.0000"
 
 
+@pytest.mark.parametrize(
+    ("zone", "hour", "minute", "offset"),
+    [
+        ("Asia/Kolkata", 18, 29, 0),
+        ("Asia/Kolkata", 18, 30, 1),
+        ("UTC", 23, 59, 0),
+        ("UTC", 24, 0, 1),
+    ],
+)
+async def test_job_work_business_date(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    w: World,
+    zone: str,
+    hour: int,
+    minute: int,
+    offset: int,
+) -> None:
+    async with tenant_session(ctx(ws), ws.sessions) as session:
+        await session.execute(
+            text("UPDATE tenants SET timezone = :z WHERE id = :t"), {"z": zone, "t": ws.tenant_id}
+        )
+    order = await create(client, ws, w)
+    lot = await grey_lot(client, ws, w)
+    now = NOW.replace(hour=0, minute=0) + timedelta(hours=hour, minutes=minute)
+    today = (TODAY + timedelta(days=offset)).isoformat()
+    tomorrow = (TODAY + timedelta(days=offset + 1)).isoformat()
+    with clock.frozen_at(now):
+        base = {"product_id": w.grey, "lot_id": lot["id"], "quantity": "10", "unit": "KGM"}
+        future = await issue(client, ws, order, {**base, "issued_on": tomorrow}, code=422)
+        problem(future, 422, "future_date")
+        order = await issue(client, ws, order, {**base, "issued_on": today})
+        used = use(order["issues"][0]["id"], "10")
+        body = {"lines": [line("output", w.dyed, "10", "MTR", used)]}
+        future = await receive(client, ws, order, {**body, "received_on": tomorrow})
+        problem(future, 422, "future_date")
+        ok(await receive(client, ws, order, {**body, "received_on": today}), 201)
+
+
 async def test_ac1_future_issue_date_and_wrong_unit_are_refused(
     client: httpx.AsyncClient, ws: Workspace, w: World
 ) -> None:
@@ -306,6 +345,8 @@ async def test_ac2_ac3_the_ticket_example_receipt_lots_cost_and_balance(
 
     made = ok(await client.get(f"{LOTS}/{output['lot_id']}", headers=ws.headers()))
     assert made["source"] == "job_work"
+    assert made["job_work_order_id"] == order["id"]
+    assert made["job_work_receipt_id"] == rc["id"]
     assert (made["on_hand_qty"], made["unit"]) == ("4700.0000", "MTR")
     assert made["location_id"] == lot["location_id"]
     assert made["supplier_id"] == w.worker
@@ -815,8 +856,9 @@ async def test_ac6_settled_material_raises_no_reminder(
 
 
 async def test_ac6_global_pack_arms_no_timer(
-    client: httpx.AsyncClient, ws: Workspace, w: World
+    client: httpx.AsyncClient, ws: Workspace, w: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("app.services.job_work_service.get_pack", lambda code: get_pack(None))
     order, iss, _ = await sent(client, ws, w, "10")
     assert iss["due_back_on"] is None
     assert order["required_documents"] == []
