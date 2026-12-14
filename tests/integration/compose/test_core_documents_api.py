@@ -199,6 +199,13 @@ async def test_certificate_and_advice_are_finalised_and_revised(
         assert revised["document"]["version"] == 2
         assert revised["generated_document"]["doc_number"] == gen["doc_number"]
         assert revised["generated_document"]["document_type_code"] == doc_type
+        history = await call(client, ws, "GET", f"/shipments/{sid}/timeline")
+        actions = {
+            item["type"]
+            for item in history["items"]
+            if item["payload"].get("document_type_code") == doc_type
+        }
+        assert {"document.generated", "document.issued", "document.revised"} <= actions
 
 
 # ---------------------------------------------------------------- shipment advice

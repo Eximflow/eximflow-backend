@@ -158,6 +158,9 @@ async def test_reissue_an_out_of_date_invoice(client: httpx.AsyncClient, ws: Wor
     )
     assert len(events) == 1
     assert str(events[0][0]) == new["document_id"]
+    timeline = await client.get(f"/api/v1/shipments/{sid}/timeline", headers=ws.headers())
+    assert timeline.status_code == 200, timeline.text
+    assert [i["type"] for i in timeline.json()["items"]].count("document.reissued") == 1
     assert events[0][1] == {
         "generated_document_id": new["id"],
         "previous_generated_document_id": old["id"],

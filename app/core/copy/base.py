@@ -684,6 +684,7 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "document.version_added": "Document version uploaded",
     "document.generated": "Document generated",
     "document.revised": "Document revised",
+    "document.reissued": "Document reissued",
     "document.drafted": "Document drafted",
     "document.finalized": "Document finalised",
     "document.issued": "Document issued",
