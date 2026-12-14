@@ -113,11 +113,13 @@ class PackingCheck(StrEnum):
     PACKAGE_NUMBER_GAP = "package_number_gap"
     LINE_QUANTITY_DIFFERS = "line_quantity_differs"
     TOTAL_OVERRIDDEN = "total_overridden"
+    GROSS_TOTAL_BELOW_NET = "gross_total_below_net"
 
 
 BLOCKING_PACKING_CHECKS: Final = frozenset(
     {
         PackingCheck.NO_PACKAGES,
+        PackingCheck.GROSS_TOTAL_BELOW_NET,
         PackingCheck.LINE_PACKAGES_MISMATCH,
         PackingCheck.LINE_WEIGHT_MISMATCH,
         PackingCheck.CONTAINER_CONTENTS_MISMATCH,

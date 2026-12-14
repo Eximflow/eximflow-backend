@@ -837,6 +837,7 @@ EXECUTION: Final[dict[str, str]] = {
 
 PACKING_CHECKS: Final[dict[str, str]] = {
     "no_packages": "No packages on the packing list yet.",
+    "gross_total_below_net": "The gross total can't be below the net total.",
     "line_not_packed": "Line {line} has no packages on the packing list.",
     "line_packages": "Line {line}: {packed} packages on the packing list, {expected} on the cargo"
     " line.",
