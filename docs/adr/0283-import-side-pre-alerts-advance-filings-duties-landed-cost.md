@@ -80,6 +80,14 @@ and outgoing payments. `LandedCostRead` lists the `sources` it used so a person 
 Recoverable tax is shown apart because it is not a cost. No table holds landed cost, so it can
 never disagree with its sources.
 
+Freight uses the shipment’s direct freight allocations on approved, partially paid and paid
+service bills (ADR 0371). Each bill contributes only the share allocated to this shipment,
+converted at its bill date. When any such share exists it replaces the whole chosen freight
+quote, even if only part of the freight has been billed. There is no charge-level match between
+bills and quotes to establish an unbilled remainder. Missing rates appear in `unconverted`.
+If all those allocations are removed or their bills cancelled, the chosen quote applies again.
+The caller must have cost visibility for freight, customs jobs and vendor bills.
+
 ### 7. The contract (wave 0)
 
 Migration 0354 creates the three tables (forced RLS via `tenant_rls_sql`, `AuditMixin`,

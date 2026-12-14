@@ -14,7 +14,7 @@ from typing import Any
 
 from pydantic import JsonValue
 from pydantic_core import to_jsonable_python
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.clients.stream.base import StreamMessage
 from app.clients.stream.factory import get_stream_bus
@@ -146,13 +146,30 @@ class EventRepository(BaseRepository[DomainEvent]):
         subject_id: uuid.UUID | None,
         cursor: str | None,
         limit: int | None,
+        shipment_document_types: Sequence[str] = (),
     ) -> tuple[list[DomainEvent], str | None]:
         # Notifications are personal (they reach their recipient over the stream), not activity.
         stmt = select(DomainEvent).where(DomainEvent.type.not_like("notification.%"))
-        if subject_type:
-            stmt = stmt.where(DomainEvent.subject_type == subject_type)
-        if subject_id:
-            stmt = stmt.where(DomainEvent.subject_id == subject_id)
+        if shipment_document_types and subject_type == "shipment" and subject_id:
+            # Keep both event sources in one tenant-scoped, chronologically paged query.
+            stmt = stmt.where(
+                or_(
+                    and_(
+                        DomainEvent.subject_type == subject_type,
+                        DomainEvent.subject_id == subject_id,
+                    ),
+                    and_(
+                        DomainEvent.subject_type == "document",
+                        DomainEvent.type.in_(shipment_document_types),
+                        DomainEvent.payload["shipment_id"].astext == str(subject_id),
+                    ),
+                )
+            )
+        else:
+            if subject_type:
+                stmt = stmt.where(DomainEvent.subject_type == subject_type)
+            if subject_id:
+                stmt = stmt.where(DomainEvent.subject_id == subject_id)
         return await self.page(
             stmt,
             sort=[DomainEvent.created_at, DomainEvent.id],

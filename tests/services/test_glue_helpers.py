@@ -38,6 +38,7 @@ NOW = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
         ),
         ("check_run.completed", {}, "Document check"),
         ("document.uploaded", {}, "Document received"),
+        ("document.version_added", {}, "New version of a document received"),
         ("something.new", {}, copy.ACTIVITY_FALLBACK),
     ],
 )

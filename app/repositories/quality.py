@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.order_constants import PurchaseOrderStatus
 from app.core.quality_constants import InspectionStatus, SpecStatus
 from app.core.subjects import SubjectType
+from app.models.buying import Lot
 from app.models.compose import GeneratedDocument
 from app.models.document import Document, DocumentField
 from app.models.orders import PurchaseOrder, PurchaseOrderLine
@@ -527,6 +528,9 @@ class QualityLookups:
         )
         row = (await self.db.execute(stmt)).one_or_none()
         return OrderLineRef(row[0], row[1], row[2], row[3]) if row else None
+
+    async def lot_product(self, lot_id: uuid.UUID) -> uuid.UUID | None:
+        return await self.db.scalar(select(Lot.product_id).where(Lot.id == lot_id))
 
     async def shipment(self, shipment_id: uuid.UUID) -> Shipment | None:
         return await self.db.get(Shipment, shipment_id)

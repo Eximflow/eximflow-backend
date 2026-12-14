@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence  # --- #680 Mapping
 from dataclasses import dataclass, field, replace  # --- #680 field
 from datetime import date
 from decimal import Decimal
-from typing import Any  # --- #680
+from typing import Any, Protocol  # --- #680
 
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
@@ -401,8 +401,15 @@ class SnapshotLoader:
         bill = bill_snapshot(loaded.master, invoice_number, language)
         enclosures: list[EnclosureSnap] = []
         if doc_type is ComposeDocType.LC_COVER:
+            requirements = (
+                await self._r.lc_documents.for_lc(loaded.shipment.lc_id)
+                if loaded.shipment.lc_id and loaded.master.lc
+                else []
+            )
             enclosures = enclosure_list(
-                await self._r.lookups.current_documents(loaded.shipment.id), language
+                await self._r.lookups.current_documents(loaded.shipment.id),
+                language,
+                requirements=requirements,
             )
         return replace(
             loaded,
@@ -1111,7 +1118,12 @@ class SnapshotLoader:
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
         advance = (
-            await r.lookups.advance_for_shipment(so.id, currency, shipment.id)
+            await r.lookups.advance_for_shipment(
+                so.id,
+                currency,
+                shipment.id,
+                so.subtotal_amount if currency == so.currency else None,
+            )
             if doc_type in ADVANCE_DOC_TYPES and so is not None and currency
             else None
         )
@@ -1453,9 +1465,19 @@ class SnapshotLoader:
             Decimal(0),
         )
         if order_value > 0 and goods < order_value:
-            share = goods / order_value
+            # Difference of rounded cumulative shares conserves odd minor units.
+            before = Decimal(0)
+            if loaded.shipment is not None:
+                values = await self._r.lookups.shipment_values(order.id, cur)
+                if loaded.shipment.id in values:
+                    for sid, value in values.items():
+                        if sid == loaded.shipment.id:
+                            break
+                        before += fmt.round_money(value, cur)
             freight, insurance, discount = (
-                fmt.round_money(v * share, cur) for v in (freight, insurance, discount)
+                fmt.round_money(v * (before + goods) / order_value, cur)
+                - fmt.round_money(v * before / order_value, cur)
+                for v in (freight, insurance, discount)
             )
         return OrderTotalsSnap(
             subtotal=goods,
@@ -1639,6 +1661,10 @@ class SnapshotLoader:
         from app.services.si_draft_service import apply_edits
 
         draft = await SiDraftRepository(self._r.templates.db).for_shipment(loaded.shipment.id)
+        # Dispatch prefers the shipment forwarder over the booking forwarder.
+        if loaded.shipment.forwarder_id:
+            party = await self.party(loaded.shipment.forwarder_id)
+            loaded = replace(loaded, master=loaded.master.model_copy(update={"addressee": party}))
         if draft is None:
             return loaded
         master = apply_edits(loaded.master, dict(draft.edits))
@@ -2196,8 +2222,20 @@ def document_name(code: str, language: str = catalog.DEFAULT_LANGUAGE) -> str:
     return str(name) if name else copy.DOCUMENT_TYPES.get(code, code)
 
 
+class _Requirement(Protocol):
+    @property
+    def document_type_code(self) -> str: ...
+    @property
+    def originals(self) -> int | None: ...
+    @property
+    def copies(self) -> int | None: ...
+
+
 def enclosure_list(
-    documents: Sequence[object], language: str = catalog.DEFAULT_LANGUAGE
+    documents: Sequence[object],
+    language: str = catalog.DEFAULT_LANGUAGE,
+    *,
+    requirements: Sequence[_Requirement] = (),
 ) -> list[EnclosureSnap]:
     """The shipment's current documents, bill first, in the order banks expect them."""
     out: list[EnclosureSnap] = []
@@ -2206,6 +2244,12 @@ def enclosure_list(
         if not code or code in _NOT_ENCLOSED:
             continue
         originals, copies = _ENCLOSURE_COUNTS.get(code, (1, 2))
+        for term in requirements:
+            if term.document_type_code == code and (
+                term.originals is not None or term.copies is not None
+            ):
+                originals, copies = term.originals or 0, term.copies or 0
+                break
         number = getattr(doc, "doc_number", None)
         out.append(
             EnclosureSnap(

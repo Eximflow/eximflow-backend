@@ -160,6 +160,7 @@ class FakeRepo:
     quote_rows: list[FreightQuoteLine] = field(default_factory=list)
     charges: list[CustomsJobCharge] = field(default_factory=list)
     rate_rows: list[RateRow] = field(default_factory=list)
+    freight_bills: list[tuple[uuid.UUID, Decimal, str, date]] = field(default_factory=list)
     base: str = "INR"
 
     async def base_currency(self, tenant_id: uuid.UUID) -> str | None:
@@ -177,6 +178,11 @@ class FakeRepo:
 
     async def duty_lines(self, declaration_id: uuid.UUID) -> list[CustomsDutyLine]:
         return self.duty_rows
+
+    async def billed_freight(
+        self, shipment_id: uuid.UUID
+    ) -> list[tuple[uuid.UUID, Decimal, str, date]]:
+        return self.freight_bills
 
     async def chosen_quote(self, shipment_id: uuid.UUID) -> FreightQuote | None:
         return self.quote
@@ -466,6 +472,7 @@ async def test_ac5_an_export_shipment_is_refused() -> None:
         HiddenField(FieldClass.COST),
         HiddenField(FieldClass.COST, SensitiveResource.FREIGHT),
         HiddenField(FieldClass.COST, SensitiveResource.CUSTOMS_JOB),
+        HiddenField(FieldClass.COST, SensitiveResource.VENDOR_BILL),
     ],
 )
 async def test_ac5_costs_hidden_is_403(rule: HiddenField) -> None:
@@ -658,3 +665,24 @@ async def test_a_value_without_a_currency_is_missing_not_dropped() -> None:
     read = await service(repo).get(repo.shipment_row.id, "weight")  # type: ignore[union-attr]
     assert "goods_value" in read.missing
     assert read.totals.goods_value == D(600000)
+
+
+async def test_freight_bills_use_their_own_currency_and_bill_date() -> None:
+    repo = cn_in_import()
+    assert repo.shipment_row is not None
+    earlier = date(2026, 11, 28)
+    repo.rate_rows = [
+        RateRow("USD", "INR", earlier, D("80"), uuid.uuid4()),
+        RateRow("USD", "INR", ON, D("85"), uuid.uuid4()),
+    ]
+    repo.freight_bills = [
+        (uuid.uuid4(), D("100"), "USD", earlier),
+        (uuid.uuid4(), D("10"), "USD", ON),
+        (uuid.uuid4(), D("150"), "INR", ON),
+    ]
+    read = await service(repo).get(repo.shipment_row.id)
+    assert read.totals.freight == D("9000")
+    assert [row.freight for row in read.lines] == [D("5400"), D("3600")]
+    assert [row.id for row in read.sources if row.component == "freight"] == [
+        bill[0] for bill in repo.freight_bills
+    ]

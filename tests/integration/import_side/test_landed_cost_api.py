@@ -331,8 +331,9 @@ async def test_ac3_and_ac4_unconverted_and_charge_classes(
     assert read["totals"]["landed_total"] == "139100.0000"  # the AED charge is left out
 
 
+@pytest.mark.parametrize("resource", ["freight", "vendor_bill"])
 async def test_ac5_export_is_409_and_hidden_costs_are_403(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, resource: str
 ) -> None:
     export, _ = await import_with_lines(client, ws, inr_line("1000"), direction="export")
     r = await client.get(url(export), headers=ws.headers())
@@ -345,7 +346,7 @@ async def test_ac5_export_is_409_and_hidden_costs_are_403(
         {
             "name": "Finance without freight costs",
             "permissions": ["tenant:read", "trade:read", "finance:read"],
-            "hidden_fields": [{"field_class": "cost", "resource": "freight"}],
+            "hidden_fields": [{"field_class": "cost", "resource": resource}],
         },
     )
     who = await member_with_role(client, ws, blind)
@@ -396,3 +397,82 @@ async def test_quantity_basis_in_units_that_dont_convert_is_422(
     assert (r.status_code, code(r)) == (422, "landed_cost_mixed_units")
     assert r.json()["details"]["units"] == ["C62", "KGM"]
     assert (await client.get(url(sid, "value"), headers=ws.headers())).status_code == 200
+
+
+async def test_freight_bill_shares_replace_quote_until_cancelled(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    first, _ = await import_with_lines(client, ws, inr_line("10000"))
+    second, _ = await import_with_lines(client, ws, inr_line("20000"))
+    await add_costs(client, ws, first)
+    supplier = await make_party(client, ws, name="Local freight", roles=["freight_forwarder"])
+    bills = "/api/v1/vendor-bills"
+
+    async def create(currency: str) -> str:
+        response = await client.post(
+            bills,
+            headers=ws.headers(),
+            json={
+                "kind": "service",
+                "supplier_id": supplier,
+                "supplier_bill_number": f"FR-{currency}",
+                "bill_date": T0.date().isoformat(),
+                "currency": currency,
+                "lines": [
+                    {
+                        "cost_category": "freight",
+                        "description": "Shared freight",
+                        "amount": "1000",
+                        "allocations": [
+                            {"shipment_id": first, "amount": "300"},
+                            {"shipment_id": second, "amount": "700"},
+                        ],
+                    },
+                    {
+                        "cost_category": "freight",
+                        "description": "Partly allocated",
+                        "amount": "500",
+                        "allocations": [{"shipment_id": first, "amount": "100"}],
+                    },
+                    {
+                        "cost_category": "port",
+                        "description": "Separate port cost",
+                        "amount": "200",
+                        "allocations": [{"shipment_id": first, "amount": "200"}],
+                    },
+                ],
+            },
+        )
+        assert response.status_code == 201, response.text
+        return str(response.json()["id"])
+
+    async def move(bill: str, status: str) -> None:
+        body = {"to": status}
+        if status == "cancelled":
+            body["reason"] = "Incorrect freight charge"
+        await ok(await client.post(f"{bills}/{bill}/transitions", headers=ws.headers(), json=body))
+
+    async def read(sid: str) -> dict[str, Any]:
+        return await ok(await client.get(url(sid), headers=ws.headers()))
+
+    bill = await create("INR")
+    assert (await read(first))["totals"]["freight"] == "50000.0000"
+    await move(bill, "approved")
+    result = await read(first)
+    assert result["totals"]["freight"] == "400.0000"
+    assert not any(s["kind"] == "freight_quote" for s in result["sources"])
+    [source] = [s for s in result["sources"] if s["kind"] == "vendor_bill"]
+    assert source["id"] == bill
+    assert (await read(second))["totals"]["freight"] == "700.0000"
+
+    foreign = await create("AED")
+    await move(foreign, "approved")
+    result = await read(first)
+    assert result["totals"]["freight"] == "400.0000"
+    [missing] = result["unconverted"]
+    assert (missing["id"], missing["currency"], missing["amount"]) == (foreign, "AED", "400.0000")
+    await move(bill, "cancelled")
+    assert (await read(first))["totals"]["freight"] == "0.0000"
+    await move(foreign, "cancelled")
+    assert (await read(first))["totals"]["freight"] == "50000.0000"
+    assert "freight" in (await read(second))["missing"]
