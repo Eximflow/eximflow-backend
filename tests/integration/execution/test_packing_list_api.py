@@ -398,3 +398,28 @@ async def test_product_packings_suggest_and_fill_rows(
     )  # fmt: skip
     assert r.status_code == 422
     assert r.json()["details"]["code"] == "packing_not_found"
+
+
+async def test_container_summary_from_package_ranges_without_stuffing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A packing list may assign packages before separate stuffing records exist."""
+    w = await booked(client, ws)
+    sid = w["id"]
+    a = await container(client, ws, sid, NUM_A, seal_numbers=["QA-SEAL-04"])
+    await call(
+        client,
+        ws,
+        "PUT",
+        f"{URL}/{sid}/packing-list",
+        {"packages": rows(w["line"]["id"], a["id"], a["id"])},
+    )
+    out = await call(client, ws, "POST", f"{URL}/{sid}/packing-list/finalize")
+    html = await client.get(
+        f"/api/v1/generated-documents/{out['generated_document_id']}/html", headers=ws.headers()
+    )
+    assert html.status_code == 200
+    summary = html.text.split("QA-SEAL-04")[-1].split("</tr>")[0]
+    assert "QA-SEAL-04" in html.text
+    for cell in ("800", "20000", "20400", "KGM"):
+        assert f">{cell}<" in summary
