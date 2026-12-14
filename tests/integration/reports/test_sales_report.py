@@ -201,6 +201,8 @@ async def test_ac1_default_period_and_group(client: httpx.AsyncClient, sws: Work
     rows = rows_by(data)
     assert rows[s.a_name]["value_base"] == "30000.00"
     assert rows[s.a_name]["previous_base"] == "20000.00"
+    found = await report(client, sws.headers(), "sales", filters={"q": s.a_name})
+    assert list(rows_by(found)) == [s.a_name]
     # The dimension can also be sent as the filter (an export or a saved view keeps it).
     by_filter = await report(client, sws.headers(), "sales", filters={"dimension": "buyer"})
     assert by_filter["group_by"] == "buyer"

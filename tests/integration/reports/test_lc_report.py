@@ -266,6 +266,7 @@ async def test_ac4_filters_and_groups(client: httpx.AsyncClient, ws: Workspace) 
     b = await _book(client, ws)
     h = ws.headers()
     rows = lambda d: [r["values"]["lc"] for r in d["rows"]]  # noqa: E731
+    assert rows(await report(client, h, "lc", filters={"q": "synlc-usd"})) == ["SYNLC-USD"]
     got = await report(client, h, "lc", filters={"status": ["received"]})
     assert rows(got) == ["SYNLC-USD", "SYNLC-EUR", "SYNLC-GBP"]
     window = {

@@ -788,6 +788,7 @@ LC_REGISTER = Report(
         _text("currency"),
     ),
     filters=(
+        Filter("q", FilterType.TEXT, columns=("lc", "buyer", "bank")),
         Filter("status", FilterType.ENUM, options=_LC_STATUS),
         Filter("expiry", FilterType.DATE_RANGE, label="Expiry"),
         Filter("buyer", FilterType.PARTY, column="buyer_id", label="Applicant"),
@@ -854,6 +855,7 @@ SALES = Report(
         Column("share", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Share"),
     ),
     filters=(
+        Filter("q", FilterType.TEXT, columns=("dimension",)),
         # The period of the rows (a parameter: `last_order` falls inside it).
         Filter(
             "period", FilterType.DATE_RANGE, column="last_order", parameter=True, label="Period"
@@ -1030,6 +1032,7 @@ MARGIN = Report(
         Column("etd", ColumnType.DATE, label="ETD"),
     ),
     filters=(
+        Filter("q", FilterType.TEXT, columns=("shipment", "buyer")),
         Filter("etd", FilterType.DATE_RANGE, label="ETD"),
         # One buyer: a party filter takes one id (the engine's party filters do).
         Filter("buyer", FilterType.PARTY, column="buyer_id", label="Buyer"),
@@ -1081,6 +1084,7 @@ FREIGHT = Report(
         Column("etd", ColumnType.DATE, label="ETD"),
     ),
     filters=(
+        Filter("q", FilterType.TEXT, columns=("shipment", "lane", "carrier", "forwarder")),
         Filter("etd", FilterType.DATE_RANGE, label="ETD"),
         Filter("carrier", FilterType.TEXT, columns=("carrier",), label="Carrier"),
         Filter("forwarder", FilterType.TEXT, columns=("forwarder",), label="Forwarder"),
@@ -1163,6 +1167,7 @@ LICENCES = Report(
         _enum("status", _LICENCE_STATUS, label="Status"),
     ),
     filters=(
+        Filter("q", FilterType.TEXT, columns=("licence",)),
         Filter("type", FilterType.ENUM, options=_LICENCE_TYPES, label="Type"),
         Filter("status", FilterType.ENUM, options=_LICENCE_STATUS, label="Status"),
         Filter("eo_deadline", FilterType.DATE_RANGE, label="Obligation deadline"),
