@@ -192,6 +192,9 @@ class CreditLedger:
             AICreditEntry(
                 tenant_id=self._ctx.tenant_id,
                 kind=CreditEntryKind.USAGE.value,
+                # Cycle starts use the application clock. PostgreSQL now() is the transaction
+                # start and can precede the grant even when this debit posts afterwards.
+                created_at=clock.now(),
                 amount=-charged,
                 balance_after=after,
                 unfunded=unfunded,
@@ -409,6 +412,9 @@ class CreditLedger:
             AICreditEntry(
                 tenant_id=self._ctx.tenant_id,
                 kind=kind.value,
+                # Keep ledger ordering on the same clock as usage, even for
+                # backdated grants whose cycle starts before posting.
+                created_at=clock.now(),
                 amount=value,
                 balance_after=after,
                 source_key=source_key,
