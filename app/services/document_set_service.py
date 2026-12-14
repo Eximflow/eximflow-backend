@@ -365,12 +365,18 @@ class DocumentSetService:
         shipment_ref = (await self._r.sets.shipment_refs([row.shipment_id])).get(
             row.shipment_id, ""
         )
-        cover = await self._cover(row, shipment_ref, items)
-        files = [cover]
-        for r in items:
-            files.append(await self._storage.get(self._ctx, r.document.storage_key))
+        files: list[bytes] = []
+        page_counts: list[int] = []
         try:
-            merged = await self._renderer.merge_pdfs(files)
+            for r in items:
+                data = await self._storage.get(self._ctx, r.document.storage_key)
+                files.append(data)
+                # The queue can still be rendering previews. Count the exact version being merged.
+                page_counts.append(
+                    r.document.page_count or await self._renderer.pdf_page_count(data)
+                )
+            cover = await self._cover(row, shipment_ref, items, page_counts)
+            merged = await self._renderer.merge_pdfs([cover, *files])
         except RenderError as exc:
             raise _unprocessable("set_merge_failed", T["merge_failed"].format(detail=exc)) from exc
         stored = await self._documents.store_generated(
@@ -611,7 +617,13 @@ class DocumentSetService:
                 document_ids=[str(d.id) for d in not_pdf],
             )
 
-    async def _cover(self, row: DocumentSet, shipment_ref: str, items: Sequence[ItemRow]) -> bytes:
+    async def _cover(
+        self,
+        row: DocumentSet,
+        shipment_ref: str,
+        items: Sequence[ItemRow],
+        page_counts: Sequence[int],
+    ) -> bytes:
         lc = await self._r.sets.lc(row.lc_id) if row.lc_id is not None else None
         recipient = (
             (await self._r.sets.party_names([row.recipient_party_id])).get(row.recipient_party_id)
@@ -631,9 +643,9 @@ class DocumentSetService:
                     number=r.document.doc_number or "",
                     originals=r.item.originals,
                     copies=r.item.copies,
-                    pages=str(r.document.page_count) if r.document.page_count else "",
+                    pages=str(count),
                 )
-                for r in items
+                for r, count in zip(items, page_counts, strict=True)
             ],
         )
         try:

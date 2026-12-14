@@ -591,3 +591,22 @@ async def test_list_pages_and_a_member_limited_to_an_entity_sees_only_its_sets(
     assert [s["id"] for s in listed["items"]] == [dubai["id"]]
     problem(await client.get(f"{URL}/{home['id']}", headers=ops), 404)
     await ok(await client.get(f"{URL}/{dubai['id']}", headers=ops))
+
+
+async def test_merge_counts_pages_while_preview_is_pending(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage, cover: CoverRenderer
+) -> None:
+    sid = (await make_shipment(client, ws))["id"]
+    si = await uploaded(
+        client,
+        ws,
+        pdf([["SI page 1"], ["SI page 2"], ["SI page 3"], ["SI page 4"]]),
+        shipment_id=sid,
+        document_type_code="SI",
+    )
+    assert si["page_count"] is None
+    draft = await create(client, ws, set_body(sid, [si]))
+    merged = await merge(client, ws, draft)
+    assert '<td class="n">4</td></tr>' in cover.html[0]
+    data = await stored_bytes(ws, storage, merged["merged_document_id"])
+    assert page_texts(data) == [COVER_TEXT, "SI page 1", "SI page 2", "SI page 3", "SI page 4"]
