@@ -820,6 +820,7 @@ class MasterSnapshot(_Frozen):
     valid_until: date | None = None
     purchase_order_ref: str | None = None
     cargo_ready_date: date | None = None
+    ship_to_lines: list[str] = Field(default_factory=list)
     incoterm: str | None = None
     incoterm_place: str | None = None
     payment_terms: str | None = None
@@ -1171,6 +1172,7 @@ def build_view(
             "valid_until": fmt.iso_date(m.valid_until),
             "purchase_order": m.purchase_order_ref or "",
             "cargo_ready_date": fmt.iso_date(m.cargo_ready_date),
+            "ship_to_lines": list(m.ship_to_lines),
             "invoice_number": m.invoice_number or "",
             "invoice_date": fmt.iso_date(m.invoice_date),
         },

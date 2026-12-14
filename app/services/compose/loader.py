@@ -875,8 +875,25 @@ class SnapshotLoader:
         ]
         if not lines:
             raise ConflictError(copy.COMPOSE["record_no_lines"].format(kind="purchase order"))
+        # Only print the selected company location, never the sales order's customer.
+        ship_to: list[str] = []
+        if po.ship_to_location_id is not None and self._r.locations is not None:
+            location = await self._r.locations.get_live(po.ship_to_location_id)
+            if location is not None and (
+                po.entity_id is None or location.entity_id == po.entity_id
+            ):
+                address = AddressSnap(
+                    line1=location.line1,
+                    line2=location.line2,
+                    city=location.city,
+                    region=location.region,
+                    postal_code=location.postal_code,
+                    country=location.country,
+                )
+                ship_to = [location.name, *address.lines()]
         master = MasterSnapshot(
             subject="purchase_order",
+            ship_to_lines=ship_to,
             trade_direction=po.trade_direction,
             # The issuer (us, buying) prints as `seller`; the supplier as `buyer` (ADR 0089).
             seller=await self.seller(None, po.entity_id),

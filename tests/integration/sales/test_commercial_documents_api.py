@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from app.core.constants import Role
+from tests.integration.buying.support import warehouse
 from tests.integration.conftest import Workspace
 from tests.integration.orders_support import (
     PO,
@@ -150,6 +151,31 @@ async def test_issuing_the_proforma_drafts_its_document(
 # ---------------------------------------------------------------- supplier purchase orders (PO-03)
 
 
+async def test_supplier_po_prints_only_the_selected_warehouse(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    po = await _supplier_po(client, ws, m)
+    await warehouse(client, ws, "WH-OTHER")
+    location_id = await warehouse(client, ws, "WH-DELIVERY")
+    await ok(
+        await client.patch(
+            f"{PO}/{po['id']}",
+            json={"ship_to_location_id": location_id},
+            headers=if_match(ws, po["version"]),
+        )
+    )
+    doc = await ok(
+        await _generate(client, ws.headers(), type="SUPPLIER_PO", purchase_order_id=po["id"]), 201
+    )
+    html = (await client.get(f"{GENERATED}/{doc['id']}/html", headers=ws.headers())).text
+    assert "Place of delivery" in html
+    assert "Synthetic warehouse WH-DELIVERY" in html
+    assert "Plot 9, Synthetic Logistics Park" in html
+    assert "Navi Mumbai" in html
+    assert "WH-OTHER" not in html
+    assert "Rhein Chemie Synthetic" not in html
+
+
 async def test_supplier_po_document_hides_our_customer_and_needs_cost_access(
     client: httpx.AsyncClient, ws: Workspace, m: Master
 ) -> None:
@@ -160,6 +186,7 @@ async def test_supplier_po_document_hides_our_customer_and_needs_cost_access(
     assert (doc["doc_number"], doc["purchase_order_id"]) == (po["ref"], po["id"])
     html = (await client.get(f"{GENERATED}/{doc['id']}/html", headers=ws.headers())).text
     assert "PURCHASE ORDER" in html
+    assert "Place of delivery" not in html
     assert "Gujarat Solvents Synthetic" in html
     assert "Rhein Chemie Synthetic" not in html
     detail = await ok(await client.get(f"{PO}/{po['id']}", headers=ws.headers()))
