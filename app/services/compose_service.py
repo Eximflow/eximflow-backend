@@ -529,6 +529,13 @@ class ComposeService:
     async def get(self, generated_id: uuid.UUID) -> GeneratedDocumentRead:
         return await self._read(await self._require(generated_id))
 
+    async def preview_pdf(self, req: GenerateRequest) -> bytes:
+        """Use the same access checks and rendering as HTML preview without issuing a document."""
+        rendered = await self._to_file(await self.preview(req))
+        if not rendered.is_pdf:
+            raise UpstreamUnavailableError(copy.COMPOSE["pdf_failed"])
+        return rendered.data
+
     async def html(self, generated_id: uuid.UUID) -> str:
         return (await self._require(generated_id)).html
 
