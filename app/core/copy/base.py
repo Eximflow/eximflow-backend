@@ -680,6 +680,15 @@ CALENDAR_LABELS: Final[dict[str, str]] = {
 
 # Activity lines for shipment domain events, keyed by event type.
 SHIPMENT_EVENTS: Final[dict[str, str]] = {
+    "document.uploaded": "Document uploaded",
+    "document.version_added": "Document version uploaded",
+    "document.generated": "Document generated",
+    "document.revised": "Document revised",
+    "document.drafted": "Document drafted",
+    "document.finalized": "Document finalised",
+    "document.issued": "Document issued",
+    "document.approved": "Document approved",
+    "document.rejected": "Document rejected",
     "shipment.created": "Shipment created",
     "shipment.updated": "Shipment details updated",
     "shipment.track_changed": "Status changed",

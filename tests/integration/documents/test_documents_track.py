@@ -64,3 +64,28 @@ async def test_uploads_and_reviews_move_the_documents_track(
     )
     assert r.status_code == 200, r.text
     assert (await _shipment(client, ws, sid))["tracks"]["documents"]["state"] == "approved"  # type: ignore[index]
+
+
+async def test_timeline_links_only_own_document_versions_and_reviews(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    from tests.synthetic_documents import pdf
+
+    sid = (await make_shipment(client, ws))["id"]
+    other = (await make_shipment(client, ws))["id"]
+    await uploaded(client, ws, document_type_code="BL_DRAFT", shipment_id=other)
+    await uploaded(client, ws, document_type_code="BL_DRAFT", shipment_id=sid)
+    doc = await uploaded(client, ws, pdf([["v2"]]), document_type_code="BL_DRAFT", shipment_id=sid)
+    response = await client.post(
+        f"/api/v1/documents/{doc['id']}/review", json={"decision": "approve"}, headers=ws.headers()
+    )
+    assert response.status_code == 200, response.text
+    result = await client.get(f"{URL}/{sid}/timeline", headers=ws.headers())
+    assert result.status_code == 200, result.text
+    events = [i for i in result.json()["items"] if i["type"].startswith("document.")]
+    assert sorted(i["type"] for i in events) == [
+        "document.approved",
+        "document.uploaded",
+        "document.version_added",
+    ]
+    assert all(i["payload"] == {"document_type_code": "BL_DRAFT"} for i in events)
