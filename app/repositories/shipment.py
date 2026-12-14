@@ -142,6 +142,17 @@ class ShipmentRepository(BaseRepository[Shipment]):
             conds.append(
                 or_(
                     Shipment.ref.ilike(pattern, escape="\\"),
+                    Shipment.pol.ilike(pattern, escape="\\"),
+                    Shipment.pod.ilike(pattern, escape="\\"),
+                    exists(
+                        select(Port.unlocode).where(
+                            or_(Port.unlocode == Shipment.pol, Port.unlocode == Shipment.pod),
+                            or_(
+                                Port.name.ilike(pattern, escape="\\"),
+                                Port.name_ascii.ilike(pattern, escape="\\"),
+                            ),
+                        )
+                    ),
                     exists(
                         select(Party.id).where(
                             Party.id == Shipment.customer_id,
