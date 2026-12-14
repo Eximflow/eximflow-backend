@@ -110,6 +110,7 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
     volumes: [rustfs:/data]
+    ports: ["127.0.0.1:${RUSTFS_DOWNLOAD_PORT:-9000}:9000"]
     mem_limit: ${RUSTFS_MEM:-1g}
     logging: *logs
 

@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # Object storage: s3 | fake. RustFS locally (ADR 0007), S3 in cells.
     storage_provider: str = "s3"
     s3_endpoint_url: str | None = "http://localhost:9000"
+    s3_download_origin: str | None = None
     s3_region: str = "us-east-1"
     s3_bucket: str = "eximflow-local"
     # Empty in a cell: the task role's credentials are used (ADR 0069).

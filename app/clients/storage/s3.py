@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
@@ -32,6 +33,18 @@ def static_credentials(settings: Settings) -> dict[str, str]:
 class S3Storage:
     def __init__(self, settings: Settings) -> None:
         self._bucket = settings.s3_bucket
+        self._download_origin = settings.s3_download_origin
+        if self._download_origin:
+            origin = urlsplit(self._download_origin)
+            if (
+                origin.scheme != "https"
+                or not origin.hostname
+                or origin.username is not None
+                or origin.path not in ("", "/")
+                or origin.query
+                or origin.fragment
+            ):
+                raise ValueError("S3_DOWNLOAD_ORIGIN must be an HTTPS origin")
         self._client: S3Client = boto3.client(
             "s3",
             endpoint_url=settings.s3_endpoint_url or None,
@@ -119,9 +132,15 @@ class S3Storage:
         params: dict[str, str] = {"Bucket": self._bucket, "Key": tenant_key(ctx, key)}
         if download_name is not None:
             params["ResponseContentDisposition"] = content_disposition(download_name)
-        return await asyncio.to_thread(
+        signed = await asyncio.to_thread(
             self._client.generate_presigned_url,
             "get_object",
             Params=params,
             ExpiresIn=int(expires.total_seconds()),
         )
+        if not self._download_origin:
+            return signed
+        # The VPS proxy restores the signed internal Host. Preserve the exact
+        # path and query, including filename escaping and the signature.
+        parts = urlsplit(signed)
+        return f"{self._download_origin.rstrip('/')}{parts.path}?{parts.query}"

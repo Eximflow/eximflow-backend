@@ -103,3 +103,14 @@ container, then point a staging api at it and call `/api/v1/readyz`.
 
 Side projects on the same box get their own compose project, network, database and `mem_limit`,
 and never mount the Docker socket.
+
+### Private downloads
+
+The nginx location assumes the default bucket `eximflow`. Match the bucket in the
+location if customized. Set `RUSTFS_DOWNLOAD_PORT` in each .env (9000 production,
+9100 staging) before recreating RustFS. Verify the ports bind only to loopback.
+Install the nginx config, run `nginx -t`, reload nginx and disable edge caching for
+`/eximflow/tenants/*`. Then set `S3_DOWNLOAD_ORIGIN` in .env.app to that environment's
+HTTPS API origin and recreate the API and workers. Keep S3_ENDPOINT_URL internal.
+Verify a new signed download against its uploaded bytes. Unsigned, modified and
+expired URLs must fail. Removing S3_DOWNLOAD_ORIGIN restores direct signed URLs.
