@@ -112,7 +112,9 @@ async def ship(
     return shipment_id
 
 
-async def build(client: httpx.AsyncClient, ws: Workspace, *, sheet: bool = True) -> World:
+async def build(
+    client: httpx.AsyncClient, ws: Workspace, *, sheet: bool = True, second_qty: str = "400"
+) -> World:
     m = await master(client, ws)
     q = await sent_quotation(
         client,
@@ -159,7 +161,7 @@ async def build(client: httpx.AsyncClient, ws: Workspace, *, sheet: bool = True)
         order_id=order_id,
         order_line_id=order_line_id,
         s1=await ship(client, ws, order_id, order_line_id, "600"),
-        s2=await ship(client, ws, order_id, order_line_id, "400"),
+        s2=await ship(client, ws, order_id, order_line_id, second_qty),
         forwarder=await party(client, ws, "Seaways Forwarding Synthetic", ["freight_forwarder"]),
         sheet=saved,
     )

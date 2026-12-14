@@ -34,10 +34,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.money_constants import GUARANTEE_SUBJECT, LIVE_GUARANTEE_STATUSES
 from app.core.payment_constants import InvoiceKind, InvoiceStatus, RealisationStatus
 from app.core.rules_constants import LC_ENDED_STATUSES
 from app.core.shipment_constants import OPEN_TASK_STATUSES, TERMINAL_STATUSES
 from app.core.subjects import SubjectType
+from app.models.bank_guarantee import BankGuarantee
 from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.party import Party
 from app.models.party_kyc import PartyKycDocument
@@ -179,6 +181,8 @@ class DeadlineCalendarRepository:
             branches.append(self._shipment_date("etd", Shipment.etd, start, end))
         if "eta" in wanted:
             branches.append(self._shipment_date("eta", Shipment.eta, start, end))
+        if "guarantee_expiry" in wanted:
+            branches.append(self._guarantee_expiry(lo, hi))
         if "lc_expiry" in wanted:
             branches.append(self._lc_expiry(lo, hi))
         if "lc_presentation" in wanted:
@@ -256,6 +260,28 @@ class DeadlineCalendarRepository:
             .where(column >= start, column < end, *_live_shipment())
         )
         return _branch(stmt, column)
+
+    def _guarantee_expiry(self, lo: date, hi: date) -> Select[Any]:
+        stmt = select(
+            *_columns(
+                kind="guarantee_expiry",
+                sub=None,
+                record_id=BankGuarantee.id,
+                subject_type=GUARANTEE_SUBJECT,
+                subject_id=BankGuarantee.id,
+                at=_midnight(BankGuarantee.expiry_date),
+                all_day=True,
+                time_zone=None,
+                ref=func.coalesce(BankGuarantee.our_ref, BankGuarantee.bank_ref),
+                detail=None,
+            )
+        ).where(
+            BankGuarantee.archived_at.is_(None),
+            BankGuarantee.status.in_([s.value for s in LIVE_GUARANTEE_STATUSES]),
+            BankGuarantee.expiry_date >= lo,
+            BankGuarantee.expiry_date < hi,
+        )
+        return _branch(stmt, BankGuarantee.expiry_date)
 
     def _lc_expiry(self, lo: date, hi: date) -> Select[Any]:
         stmt = select(

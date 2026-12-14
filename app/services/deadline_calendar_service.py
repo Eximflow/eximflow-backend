@@ -97,6 +97,8 @@ class DeadlineCalendarService:
                 ref = row.ref if row.ref is not None else documents.get(row.on_id)
                 if ref is None:
                     continue  # the record it is on isn't readable by this caller
+            elif row.kind == CalendarEventKind.GUARANTEE_EXPIRY.value:
+                ref = row.ref or copy.BANK_GUARANTEES["label"]
             else:
                 ref = row.ref or ""
             events.append(self._event(row, ref))
