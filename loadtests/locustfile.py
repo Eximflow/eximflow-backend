@@ -7,7 +7,7 @@
 Each simulated person signs in to one generated tenant (fake auth, development only) and browses
 like the web app: shipment list and board, a shipment file, inbox, parties, products, orders,
 approvals, activity. A separate user class holds the SSE stream open and measures time to the
-first event (heartbeat). Targets: reads p95 < 300 ms (§2); stream connect p95 < 300 ms.
+first complete SSE frame (normally the retry directive). Targets: reads p95 < 300 ms (§2); stream connect p95 < 300 ms.
 """
 
 from __future__ import annotations
@@ -113,19 +113,31 @@ class LiveStream(HttpUser):
             with self.client.get(
                 f"{P}/stream",
                 stream=True,
-                name="stream: first event",
+                name="stream: connect",
                 catch_response=True,
                 timeout=30,
             ) as r:
-                for chunk in r.iter_content(chunk_size=None):
-                    length += len(chunk)
-                    break  # first byte of the first event (or heartbeat)
-                r.success()
+                try:
+                    r.raise_for_status()
+                    mime = r.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                    if r.status_code != 200 or mime != "text/event-stream":
+                        raise ValueError("Expected an HTTP 200 event stream")
+                    for line in r.iter_lines(chunk_size=None):
+                        if not line and length:
+                            break
+                        length += len(line)
+                    else:
+                        raise ValueError("Stream ended before a complete frame")
+                except Exception as error:  # noqa: BLE001 - report both metrics
+                    exc = error
+                    r.failure(error)
+                finally:
+                    r.close()
         except Exception as e:  # noqa: BLE001 - reported to Locust as a failure
             exc = e
         events.request.fire(
             request_type="SSE",
-            name="stream: time to first event",
+            name="stream: time to first frame",
             response_time=(time.perf_counter() - started) * 1000,
             response_length=length,
             exception=exc,
@@ -135,12 +147,12 @@ class LiveStream(HttpUser):
 
 @events.quitting.add_listener
 def _check_targets(environment: Any, **_: Any) -> None:
-    """Fail the run (exit code 1) when a read endpoint misses the p95 target."""
+    """Fail the run (exit code 1) when a read or stream misses the p95 target."""
     stats = environment.stats
     for entry in stats.entries.values():
-        if entry.method == "GET" and entry.num_requests and entry.name != "stream: first event":
+        if entry.method in {"GET", "SSE"} and entry.num_requests:
             p95 = entry.get_response_time_percentile(0.95)
-            if p95 > 300:
+            if p95 >= 300:
                 environment.process_exit_code = 1
     if stats.total.fail_ratio > 0.01:
         environment.process_exit_code = 1
