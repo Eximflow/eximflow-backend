@@ -37,6 +37,13 @@ class FakeRenderer:
             yield RenderedPage(number, BLANK_PNG, 1, 1, tuple(self.words.get(number, ())))
 
     # --- #285 document sets
+    async def pdf_page_count(self, data: bytes) -> int:
+        if BROKEN_MARKER in data or not data.startswith(_PDF_HEADER):
+            raise RenderError(
+                "We couldn't read this file. It may be damaged; try exporting it again."
+            )
+        return self.pages
+
     async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
         """The files joined in order behind a marker, so a test can see what went in and in which
         order (`split_merged` takes them apart again). Like the PDFium adapter it refuses input
