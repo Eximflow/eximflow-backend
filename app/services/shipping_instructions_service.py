@@ -14,6 +14,7 @@ from app.core.message_constants import MessageChannel
 from app.core.subjects import SubjectType
 from app.models.document import Document
 from app.models.party import Contact
+from app.repositories.compose import GeneratedDocumentRepository
 from app.repositories.document import DocumentRepository
 from app.repositories.party import ContactRepository
 from app.repositories.shipment import ShipmentRepositories
@@ -50,6 +51,17 @@ class ShippingInstructionsService:
             raise ConflictError(T["no_forwarder"], details={"code": "no_forwarder"})
         contact_ids = data.contact_ids or [(await self._default_contact(forwarder, data)).id]
         document = await self._document(s.id, data.document_id)
+        # Compare the immutable render context, not the current booking, to the recipient.
+        # Manually uploaded SIs have no generated snapshot.
+        generated = await GeneratedDocumentRepository(self._documents.db).by_document(document.id)
+        if generated is not None:
+            master = generated.context.get("master") or {}
+            booking_snapshot = master.get("booking") or {}
+            addressed = master.get("addressee") or booking_snapshot.get("forwarder") or {}
+            if addressed.get("id") != str(forwarder):
+                raise ConflictError(
+                    T["forwarder_changed"], details={"code": "si_forwarder_changed"}
+                )
         booked = (
             f" / booking {booking.booking_number}" if booking and booking.booking_number else ""
         )

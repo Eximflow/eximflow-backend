@@ -883,6 +883,7 @@ SHIPPING_INSTRUCTIONS: Final[dict[str, str]] = {
     "no_forwarder": "Choose the shipment's forwarder first (or the booking's).",
     "no_contact": "The forwarder has no contact with {channel}. Add one to the party first.",
     "not_drafted": "Draft the shipping instructions first (documents: SI).",
+    "forwarder_changed": "Draft the shipping instructions again for the current forwarder.",
     "wrong_document": "Attach this shipment's current shipping instructions.",
     "subject": "Shipping instructions {ref}{booking}",
     "body": "Dear {name},\n\nPlease find attached our shipping instructions for {ref}{booking}."
