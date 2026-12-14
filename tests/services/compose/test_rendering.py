@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from app.core.compose_constants import AGREEMENT_TYPES, ComposeDocType
@@ -183,3 +185,16 @@ def test_sample_master_without_lc_uses_the_buyer_as_consignee() -> None:
     master = sample_master(with_lc=False)
     assert master.lc is None
     assert master.consignee_lines == master.buyer.block()
+
+
+def test_quotation_presents_grouped_quantities_and_preserves_master_units() -> None:
+    ctx = sample_context(ComposeDocType.QUOTATION)
+    line = ctx.master.lines[0].model_copy(update={"quantity": Decimal("20000.0000"), "unit": "KGM"})
+    ctx = ctx.model_copy(update={"master": ctx.master.model_copy(update={"lines": [line]})})
+    html = render(builtin(ctx.doc_type).source, build_view(ctx))
+    printed = extract_fields(html)
+    assert printed["lines.0.quantity"] == ["20,000"]
+    assert printed["lines.0.unit"] == ["kg"]
+    assert ctx.master.lines[0].unit == "KGM"
+    assert printed["buyer.address"][0]
+    assert check_agreement(shared_fields(ctx), html) == []
