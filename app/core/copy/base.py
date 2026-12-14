@@ -5416,6 +5416,8 @@ QUALITY: Final[dict[str, str]] = {
     "inspection_quantity_unit": "Give the quantity with its unit.",
     "inspection_shelf_life": "The batch can't expire before it was made.",
     "spec_choose": "Several grades of this product apply on that date: choose the specification.",
+    "inspection_lot_unlinked": "Quality check {ref} removed from this lot",
+    "inspection_lot_changed": "Quality check {ref}: {status}, {outcome}",
     "inspection_created": "Quality check {ref} recorded for {sku}",
     "inspection_updated": "Quality check {ref} updated",
     "inspection_completed": "Quality check {ref} completed: {outcome}",

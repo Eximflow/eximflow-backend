@@ -43,6 +43,7 @@ from app.core.quality_constants import (
     ResultsSource,
     SpecStatus,
 )
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.product import Product
 from app.models.quality import Inspection, InspectionResult, ProductSpec, ProductSpecParameter
@@ -92,6 +93,7 @@ _LINK_FIELDS = frozenset(
     {
         "purchase_order_id",
         "purchase_order_line_id",
+        "lot_id",
         "shipment_id",
         "shipment_line_id",
         "agency_party_id",
@@ -225,6 +227,7 @@ class InspectionService:
                 **_result_changes(changed),
             },
         )
+        await self._lot_history(inspection)
         await self._events.append(
             self._ctx,
             type="inspection.created",
@@ -266,6 +269,7 @@ class InspectionService:
                 )
         product = await self._r.lookups.product(inspection.product_id)
         assert product is not None
+        previous_lot = inspection.lot_id
         before = self._audit_view(inspection)
         results = {
             r.spec_parameter_id: r for r in await self._r.results.for_inspection(inspection.id)
@@ -351,6 +355,7 @@ class InspectionService:
                 summary=summary[:500],
                 changes=diff,
             )
+            await self._lot_history(inspection, previous_lot)
             await self._events.append(
                 self._ctx,
                 type=event,
@@ -551,10 +556,46 @@ class InspectionService:
             candidates = own
         return candidates[0]
 
+    async def _lot_history(
+        self, inspection: Inspection, previous_lot: uuid.UUID | None = None
+    ) -> None:
+        """Keep QC visible beside stock movements. Detailed results stay on the inspection."""
+        if previous_lot is not None and previous_lot != inspection.lot_id:
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SubjectType.LOT.value,
+                subject_id=previous_lot,
+                summary=copy.QUALITY["inspection_lot_unlinked"].format(ref=inspection.ref),
+            )
+        if inspection.lot_id is None:
+            return
+        summary = copy.QUALITY["inspection_lot_changed"].format(
+            ref=inspection.ref,
+            status=copy.INSPECTION_STATUS_LABELS[inspection.status].lower(),
+            outcome=copy.INSPECTION_OUTCOME_LABELS[inspection.outcome].lower(),
+        )
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SubjectType.LOT.value,
+            subject_id=inspection.lot_id,
+            summary=summary,
+        )
+
     async def _check_links(self, product: Product, values: dict[str, Any]) -> None:
         """Lines belong to their headers (a header is taken from its line when not given), and
         the goods on them are this product."""
         lk = self._r.lookups
+        lot_id = values.get("lot_id")
+        if lot_id is not None:
+            lot_product = await lk.lot_product(lot_id)
+            if lot_product is None:
+                raise UnprocessableError(
+                    copy.BUYING["lot_not_found"], details={"code": "lot_not_found"}
+                )
+            if lot_product != product.id:
+                _invalid("inspection_product_mismatch", "lot_product", what="lot")
         line_id = values.get("purchase_order_line_id")
         if line_id is not None:
             line = await lk.purchase_order_line(line_id)
@@ -705,6 +746,7 @@ class InspectionService:
             summary=summary[:500],
             changes=_result_changes(changes) or None,
         )
+        await self._lot_history(inspection, inspection.lot_id)
         await self._events.append(
             self._ctx,
             type="inspection.results_read",
