@@ -1118,7 +1118,12 @@ class SnapshotLoader:
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
         advance = (
-            await r.lookups.advance_for_shipment(so.id, currency, shipment.id)
+            await r.lookups.advance_for_shipment(
+                so.id,
+                currency,
+                shipment.id,
+                so.subtotal_amount if currency == so.currency else None,
+            )
             if doc_type in ADVANCE_DOC_TYPES and so is not None and currency
             else None
         )
@@ -1460,9 +1465,19 @@ class SnapshotLoader:
             Decimal(0),
         )
         if order_value > 0 and goods < order_value:
-            share = goods / order_value
+            # Difference of rounded cumulative shares conserves odd minor units.
+            before = Decimal(0)
+            if loaded.shipment is not None:
+                values = await self._r.lookups.shipment_values(order.id, cur)
+                if loaded.shipment.id in values:
+                    for sid, value in values.items():
+                        if sid == loaded.shipment.id:
+                            break
+                        before += fmt.round_money(value, cur)
             freight, insurance, discount = (
-                fmt.round_money(v * share, cur) for v in (freight, insurance, discount)
+                fmt.round_money(v * (before + goods) / order_value, cur)
+                - fmt.round_money(v * before / order_value, cur)
+                for v in (freight, insurance, discount)
             )
         return OrderTotalsSnap(
             subtotal=goods,
