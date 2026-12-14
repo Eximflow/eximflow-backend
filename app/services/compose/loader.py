@@ -1645,11 +1645,11 @@ class SnapshotLoader:
         from app.repositories.si_draft import SiDraftRepository
         from app.services.si_draft_service import apply_edits
 
+        draft = await SiDraftRepository(self._r.templates.db).for_shipment(loaded.shipment.id)
         # Dispatch prefers the shipment forwarder over the booking forwarder.
         if loaded.shipment.forwarder_id:
             party = await self.party(loaded.shipment.forwarder_id)
             loaded = replace(loaded, master=loaded.master.model_copy(update={"addressee": party}))
-        draft = await SiDraftRepository(self._r.templates.db).for_shipment(loaded.shipment.id)
         if draft is None:
             return loaded
         master = apply_edits(loaded.master, dict(draft.edits))
