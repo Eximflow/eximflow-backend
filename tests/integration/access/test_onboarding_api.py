@@ -15,7 +15,7 @@ from app.core.constants import Role
 from tests.access_support import GSTIN
 from tests.integration.access.conftest import API, add_member
 from tests.integration.access.test_bank_accounts import company_account
-from tests.integration.conftest import Workspace
+from tests.integration.conftest import Workspace, WorkspaceFactory
 
 ONB = f"{API}/onboarding"
 ADDRESS = {"line1": "1 Synthetic Road", "city": "Mumbai", "postal_code": "400001", "country": "IN"}
@@ -218,3 +218,50 @@ async def test_progress_is_per_workspace(
     other = await progress(client, other_ws)
     assert states(other)["channels"] == "pending"
     assert all(s["mark"] is None for s in other["steps"])
+
+
+async def test_recover_first_signup_country_in_place(
+    client: httpx.AsyncClient, make_workspace: WorkspaceFactory
+) -> None:
+    """Clerk can provision a company before the owner chooses the workspace country."""
+    ws = await make_workspace(country="ZZ", currency="XXX")
+    h = ws.headers()
+    profile = await client.patch(
+        f"{API}/workspace",
+        json={
+            "legal_name": "Synthetic Exports Pvt Ltd",
+            "registered_address": ADDRESS,
+            "base_currency": "INR",
+        },
+        headers=h,
+    )
+    assert profile.status_code == 200, profile.text
+    bank = await client.post(f"{API}/bank-accounts", json=company_account(), headers=h)
+    assert bank.status_code == 201, bank.text
+    party = await client.post(
+        f"{API}/parties",
+        json={"legal_name": "Rhein Synthetic GmbH", "roles": ["customer"], "country": "DE"},
+        headers=h,
+    )
+    assert party.status_code == 201, party.text
+    before = await progress(client, ws)
+    assert [m["code"] for m in before["steps"][0]["missing"]] == ["company.country"]
+
+    repaired = await client.patch(f"{API}/workspace", json={"country": "IN"}, headers=h)
+    assert repaired.status_code == 200, repaired.text
+    saved = (await client.get(f"{API}/workspace", headers=h)).json()
+    assert saved["id"] == str(ws.tenant_id)
+    assert saved["country"] == saved["registered_address"]["country"] == "IN"
+    assert saved["base_currency"] == "INR"
+    assert states(await progress(client, ws))["company"] == "done"
+    for resource, record in (("bank-accounts", bank), ("parties", party)):
+        record_id = record.json()["id"]
+        fetched = await client.get(f"{API}/{resource}/{record_id}", headers=h)
+        assert fetched.status_code == 200, fetched.text
+        assert fetched.json()["id"] == record_id
+    registration = await client.post(
+        f"{API}/registrations", json={"type_code": "GSTIN", "number": GSTIN}, headers=h
+    )
+    assert registration.status_code == 201, registration.text
+    complete = await client.post(f"{ONB}/steps/company/complete", headers=h)
+    assert complete.status_code == 200, complete.text
