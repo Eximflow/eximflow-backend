@@ -269,9 +269,14 @@ async def test_the_covering_letter_lists_certificate_and_advice(
     sid = w.shipment["id"]
     for doc_type in ("CI", "BC", "SHIPPING_ADVICE"):
         await generate(client, ws, doc_type, shipment_id=sid)
+    pl = await generate(client, ws, "PL", shipment_id=sid)
+    assert w.lc
+    assert extract_fields(await html_of(client, ws, pl))["lc.number"] == [w.lc["lc_number"]]
     cover = await generate(client, ws, "LC_COVER", shipment_id=sid)
     data = await call(client, ws, "GET", f"/documents/{cover['document_id']}/data")
     enclosures = {e["type_code"]: e for e in data["data"]["master"]["enclosures"]}
+    assert (enclosures["CI"]["originals"], enclosures["CI"]["copies"]) == (3, 0)
+    assert (enclosures["PL"]["originals"], enclosures["PL"]["copies"]) == (0, 3)
     assert enclosures["BC"]["name"] == "Beneficiary certificate"
     assert (
         enclosures["SHIPPING_ADVICE"]["originals"],

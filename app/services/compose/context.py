@@ -1062,6 +1062,13 @@ def build_view(
     def money(value: Decimal | None) -> str:
         return fmt.money(value, cur) if value is not None and cur else ""
 
+    def rate(line: LineSnap) -> str:
+        if line.unit_price is not None:
+            return fmt.unit_price(line.unit_price)
+        if ctx.doc_type is ComposeDocType.CI and line.amount is not None and line.quantity > 0:
+            return fmt.unit_price(line.amount / line.quantity)
+        return ""
+
     net_kg, gross_kg = weight_totals_kg(m.lines)
     total = goods_total(m)
     # Only the presentation view changes. Trade records retain their exact quantity
@@ -1085,7 +1092,7 @@ def build_view(
             "weight_unit": line.weight_unit or "",
             "volume": _measure(line.volume),
             "volume_unit": line.volume_unit or "",
-            "unit_price": fmt.unit_price(line.unit_price) if line.unit_price is not None else "",
+            "unit_price": rate(line),
             "amount": money(line.amount),
             "origin": fmt.country_name(line.origin_country),
             "marks": line.marks or "",

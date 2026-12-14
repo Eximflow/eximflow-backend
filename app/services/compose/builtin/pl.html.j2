@@ -5,6 +5,7 @@
 <table class="meta">
   <tr><th>{{ t.pl.number }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
   {% if refs.pi_number %}<tr><th>{{ t.refs.proforma_invoice }}</th><td>{{ refs.pi_number }}</td><th></th><td></td></tr>{% endif %}
+  {% if lc %}<tr><th>{{ t.refs.credit_no }}</th><td>{{ m.f("lc.number", lc.number) }}</td><th>{{ t.refs.issued }}</th><td>{{ lc.issue_date }}</td></tr>{% endif %}
   {% if refs.shipment %}<tr><th>{{ t.common.our_reference }}</th><td>{{ refs.shipment }}</td><th></th><td></td></tr>{% endif %}
 </table>
 <div class="parties">

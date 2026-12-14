@@ -6,7 +6,7 @@
   <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
   <tr><th>{{ t.transport.booking_no }}</th><td>{{ transport.booking_number }}</td><th>{{ t.transport.si_cutoff }}</th><td>{{ transport.si_cutoff }}</td></tr>
   <tr><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td><th>{{ t.transport.etd }}</th><td>{{ transport.etd }}</td></tr>
-  {% if transport.forwarder %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.forwarder.name }}</td></tr>{% elif transport.carrier %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.carrier.name }}</td></tr>{% endif %}
+  {% if addressee %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ addressee.name }}</td></tr>{% elif transport.forwarder %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.forwarder.name }}</td></tr>{% elif transport.carrier %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.carrier.name }}</td></tr>{% endif %}
 </table>
 <div class="parties">
   <div class="party"><h3>{{ t.parties.shipper }}</h3>{{ m.block("shipper.text", si.shipper if si and si.shipper else seller.block) }}</div>

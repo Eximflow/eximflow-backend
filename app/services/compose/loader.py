@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence  # --- #680 Mapping
 from dataclasses import dataclass, field, replace  # --- #680 field
 from datetime import date
 from decimal import Decimal
-from typing import Any  # --- #680
+from typing import Any, Protocol  # --- #680
 
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
@@ -401,8 +401,15 @@ class SnapshotLoader:
         bill = bill_snapshot(loaded.master, invoice_number, language)
         enclosures: list[EnclosureSnap] = []
         if doc_type is ComposeDocType.LC_COVER:
+            requirements = (
+                await self._r.lc_documents.for_lc(loaded.shipment.lc_id)
+                if loaded.shipment.lc_id and loaded.master.lc
+                else []
+            )
             enclosures = enclosure_list(
-                await self._r.lookups.current_documents(loaded.shipment.id), language
+                await self._r.lookups.current_documents(loaded.shipment.id),
+                language,
+                requirements=requirements,
             )
         return replace(
             loaded,
@@ -1638,6 +1645,10 @@ class SnapshotLoader:
         from app.repositories.si_draft import SiDraftRepository
         from app.services.si_draft_service import apply_edits
 
+        # Dispatch prefers the shipment forwarder over the booking forwarder.
+        if loaded.shipment.forwarder_id:
+            party = await self.party(loaded.shipment.forwarder_id)
+            loaded = replace(loaded, master=loaded.master.model_copy(update={"addressee": party}))
         draft = await SiDraftRepository(self._r.templates.db).for_shipment(loaded.shipment.id)
         if draft is None:
             return loaded
@@ -2196,8 +2207,20 @@ def document_name(code: str, language: str = catalog.DEFAULT_LANGUAGE) -> str:
     return str(name) if name else copy.DOCUMENT_TYPES.get(code, code)
 
 
+class _Requirement(Protocol):
+    @property
+    def document_type_code(self) -> str: ...
+    @property
+    def originals(self) -> int | None: ...
+    @property
+    def copies(self) -> int | None: ...
+
+
 def enclosure_list(
-    documents: Sequence[object], language: str = catalog.DEFAULT_LANGUAGE
+    documents: Sequence[object],
+    language: str = catalog.DEFAULT_LANGUAGE,
+    *,
+    requirements: Sequence[_Requirement] = (),
 ) -> list[EnclosureSnap]:
     """The shipment's current documents, bill first, in the order banks expect them."""
     out: list[EnclosureSnap] = []
@@ -2206,6 +2229,12 @@ def enclosure_list(
         if not code or code in _NOT_ENCLOSED:
             continue
         originals, copies = _ENCLOSURE_COUNTS.get(code, (1, 2))
+        for term in requirements:
+            if term.document_type_code == code and (
+                term.originals is not None or term.copies is not None
+            ):
+                originals, copies = term.originals or 0, term.copies or 0
+                break
         number = getattr(doc, "doc_number", None)
         out.append(
             EnclosureSnap(
