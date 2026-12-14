@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import text
 
 from app.clients.storage.fake import FakeStorage
@@ -400,13 +401,17 @@ async def test_product_packings_suggest_and_fill_rows(
     assert r.json()["details"]["code"] == "packing_not_found"
 
 
-async def test_container_summary_from_package_ranges_without_stuffing(
-    client: httpx.AsyncClient, ws: Workspace
+@pytest.mark.parametrize("stuffing", ["none", "count", "gross"])
+async def test_container_summary_from_package_ranges(
+    client: httpx.AsyncClient, ws: Workspace, stuffing: str
 ) -> None:
-    """A packing list may assign packages before separate stuffing records exist."""
+    """Package ranges supply missing masses even with count-only stuffing."""
     w = await booked(client, ws)
     sid = w["id"]
     a = await container(client, ws, sid, NUM_A, seal_numbers=["QA-SEAL-04"])
+    if stuffing != "none":
+        gross = "20400" if stuffing == "gross" else None
+        await stuff(client, ws, sid, a["id"], w["line"]["id"], 800, gross)
     await call(
         client,
         ws,

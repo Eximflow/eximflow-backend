@@ -1385,13 +1385,20 @@ class SnapshotLoader:
                     dimensions=dims,
                 )
             )
-        # Package assignments can precede stuffing. Use those same ranges for empty
-        # container summaries, leaving recorded contents and earlier snapshots intact.
+        # Stuffing may record just a package count. Complete the summary only
+        # where the ranges agree with every recorded figure, in the same unit.
         summaries = containers.copy()
         for index, container in enumerate(containers):
-            if container.packages_count or container.id is None or container.id not in assigned:
+            if container.id is None or container.id not in assigned:
                 continue
             totals = packing.totals(assigned[container.id])
+            if (
+                container.packages_count not in (0, totals.packages)
+                or container.content_weight_unit not in (None, "KGM")
+                or container.net_weight not in (None, totals.net_kg)
+                or container.gross_weight not in (None, totals.gross_kg)
+            ):
+                continue
             summaries[index] = container.model_copy(
                 update={
                     "packages_count": totals.packages,
