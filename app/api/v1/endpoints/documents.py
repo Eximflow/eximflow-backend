@@ -196,9 +196,15 @@ async def list_documents(
 async def get_document(
     document_id: uuid.UUID,
     response: Response,
+    signed_pages: Annotated[
+        bool,
+        Query(description="Return short-lived signed page image URLs instead of API paths."),
+    ] = False,
     service: DocumentService = Depends(get_document_service),
 ) -> DocumentDetail:
-    document = await service.get(document_id)
+    document = await service.get(document_id, signed_pages=signed_pages)
+    if signed_pages:
+        response.headers["Cache-Control"] = "no-store"
     response.headers["ETag"] = etag_for(document.row_version)
     return document
 

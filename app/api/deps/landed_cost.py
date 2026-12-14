@@ -17,6 +17,6 @@ def get_landed_cost_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> LandedCostService:
-    """Landed cost per line; refused when the caller's field policy hides freight or customs job
+    """Landed cost per line; refused when the caller's field policy hides freight, vendor bill or customs job
     costs (ADR 0025, 0145)."""
     return LandedCostService(ctx.tenant_id, LandedCostRepository(db), current.policy)

@@ -229,14 +229,18 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
 
 
 def _held_share(
-    held: Decimal, currency: str, shipment_id: uuid.UUID, weights: dict[uuid.UUID, Decimal]
+    held: Decimal,
+    currency: str,
+    shipment_id: uuid.UUID,
+    weights: dict[uuid.UUID, Decimal],
+    unshipped: Decimal = Decimal(0),
 ) -> Decimal:
     """Split by cargo value in stable shipment order, assigning each minor unit once."""
     if shipment_id not in weights or not held:
         return Decimal(0)
-    if len(weights) == 1:
+    if len(weights) == 1 and not unshipped:
         return held
-    total = sum(weights.values(), Decimal(0))
+    total = sum(weights.values(), Decimal(0)) + unshipped
     if not total:
         # No priced cargo yet. Keep the advance held until there is a basis for splitting.
         return Decimal(0)
@@ -366,8 +370,30 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         refs = list((await self.db.execute(stmt)).scalars())
         return refs[0] if len(refs) == 1 else None
 
+    async def shipment_values(
+        self, sales_order_id: uuid.UUID, currency: str
+    ) -> dict[uuid.UUID, Decimal]:
+        """Cargo weights in stable order for cumulative charge rounding."""
+        stmt = (
+            select(Shipment.id, Shipment.value_amount)
+            .where(
+                Shipment.sales_order_id == sales_order_id,
+                Shipment.archived_at.is_(None),
+                Shipment.status != ShipmentStatus.CANCELLED.value,
+                or_(Shipment.value_currency == currency, Shipment.value_currency.is_(None)),
+            )
+            .order_by(Shipment.created_at, Shipment.id)
+        )
+        return {
+            sid: value or Decimal(0) for sid, value in (await self.db.execute(stmt)).tuples().all()
+        }
+
     async def advance_for_shipment(
-        self, sales_order_id: uuid.UUID, currency: str, shipment_id: uuid.UUID
+        self,
+        sales_order_id: uuid.UUID,
+        currency: str,
+        shipment_id: uuid.UUID,
+        order_goods: Decimal | None = None,
     ) -> Decimal:
         """Print active applications first, then apportion held money without applying it.
 
@@ -416,7 +442,11 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
                 weights[sid] = value or Decimal(0)
             elif sid == shipment_id:
                 return Decimal(allocated)
-        return _held_share(rows[0][3], currency, shipment_id, weights)
+        # Reserve the unshipped share even before the next shipment exists.
+        # Explicit applications already consume both their cargo and their money.
+        shipped = sum((row[1] or Decimal(0) for row in rows), Decimal(0))
+        unshipped = max(Decimal(0), (order_goods or Decimal(0)) - shipped)
+        return _held_share(rows[0][3], currency, shipment_id, weights, unshipped)
 
     async def current_documents(self, shipment_id: uuid.UUID) -> builtins.list[Document]:
         stmt = (

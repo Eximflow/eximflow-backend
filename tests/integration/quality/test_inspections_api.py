@@ -414,3 +414,56 @@ async def test_a_lots_quality_status_is_its_latest_completed_check(
     assert latest is not None
     assert (str(latest.id), latest.outcome) == (older["id"], "pass")
     assert nothing is None
+
+
+async def test_lot_history_tracks_quality_without_product_or_sibling_noise(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    p = await product(client, ws)
+    s = await spec(client, ws, p["id"])
+    first = (await opening_lot(client, ws, p["id"], "100"))["id"]
+    sibling = (await opening_lot(client, ws, p["id"], "200"))["id"]
+
+    async def history(lot: str) -> list[str]:
+        data = ok(
+            await client.get(
+                "/api/v1/audit",
+                params={"subject_type": "lot", "subject_id": lot},
+                headers=ws.headers(),
+            )
+        )
+        return [r["summary"] for r in data["items"] if r["summary"].startswith("Quality check")]
+
+    check = await inspection(client, ws, p["id"], lot_id=first, notes="Private lab note")
+    label = f"Quality check {check['ref']}"
+    assert await history(first) == [f"{label}: in progress, incomplete"]
+    assert await history(sibling) == []
+    moved = await patch_inspection(client, ws, check, {"lot_id": sibling})
+    assert (await history(first))[0] == f"{label} removed from this lot"
+    await patch_inspection(client, ws, moved, {"results": passing(s), "status": "completed"})
+    assert await history(sibling) == [
+        f"{label}: completed, passed",
+        f"{label}: in progress, incomplete",
+    ]
+    assert len(await history(first)) == 2
+
+
+async def test_inspection_lot_must_belong_to_product_and_workspace(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    p = await product(client, ws)
+    await spec(client, ws, p["id"])
+    other = await product(client, ws)
+    wrong = (await opening_lot(client, ws, other["id"], "100"))["id"]
+    foreign = await product(client, other_ws)
+    outside = (await opening_lot(client, other_ws, foreign["id"], "100"))["id"]
+    draft = await inspection(client, ws, p["id"])
+    for lot_id, expected in ((wrong, "lot_product"), (outside, "lot_not_found")):
+        res = await client.post(
+            INSPECTIONS,
+            json={"product_id": p["id"], "inspection_type": "incoming", "lot_id": lot_id},
+            headers=ws.headers(),
+        )
+        assert (res.status_code, code(res)) == (422, expected)
+        error = await patch_inspection(client, ws, draft, {"lot_id": lot_id}, status=422)
+        assert error["details"]["code"] == expected

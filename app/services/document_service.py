@@ -622,7 +622,7 @@ class DocumentService:
         )
         return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
 
-    async def get(self, document_id: uuid.UUID) -> DocumentDetail:
+    async def get(self, document_id: uuid.UUID, *, signed_pages: bool = False) -> DocumentDetail:
         doc = await self._require(document_id)
         versions = await self._r.documents.versions(doc.lineage_id)
         pages = await self._r.pages.for_document(doc.id)
@@ -639,7 +639,13 @@ class DocumentService:
                         width_px=p.width_px,
                         height_px=p.height_px,
                         has_text_layer=p.has_text_layer,
-                        image_url=f"{base}/{p.page_number}.png",
+                        image_url=(
+                            await self._storage.signed_url(
+                                self._ctx, p.image_key, self._settings.signed_url_ttl
+                            )
+                            if signed_pages
+                            else f"{base}/{p.page_number}.png"
+                        ),
                     )
                     for p in pages
                 ],

@@ -74,3 +74,9 @@ async def test_upload_render_and_fetch_pages_on_real_storage(
         assert image.status_code == 200
         assert image.content.startswith(b"\x89PNG")
         assert image.headers["content-type"] == "image/png"
+        detail = await client.get(f"{URL}/{body['id']}?signed_pages=true", headers=ws.headers())
+        assert detail.status_code == 200
+        assert detail.headers["cache-control"] == "no-store"
+        direct = await http.get(detail.json()["pages"][0]["image_url"])
+        assert direct.status_code == 200
+        assert direct.content == image.content

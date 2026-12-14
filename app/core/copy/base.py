@@ -679,6 +679,19 @@ CALENDAR_LABELS: Final[dict[str, str]] = {
 }
 
 # Activity lines for shipment domain events, keyed by event type.
+SHIPMENT_DOCUMENT_EVENTS: Final[dict[str, str]] = {
+    "document.uploaded": "Document uploaded",
+    "document.version_added": "Document version uploaded",
+    "document.generated": "Document generated",
+    "document.revised": "Document revised",
+    "document.reissued": "Document reissued",
+    "document.drafted": "Document drafted",
+    "document.finalized": "Document finalised",
+    "document.issued": "Document issued",
+    "document.approved": "Document approved",
+    "document.rejected": "Document rejected",
+}
+
 SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.created": "Shipment created",
     "shipment.updated": "Shipment details updated",
@@ -873,6 +886,7 @@ SHIPPING_INSTRUCTIONS: Final[dict[str, str]] = {
     "no_forwarder": "Choose the shipment's forwarder first (or the booking's).",
     "no_contact": "The forwarder has no contact with {channel}. Add one to the party first.",
     "not_drafted": "Draft the shipping instructions first (documents: SI).",
+    "forwarder_changed": "Draft the shipping instructions again for the current forwarder.",
     "wrong_document": "Attach this shipment's current shipping instructions.",
     "subject": "Shipping instructions {ref}{booking}",
     "body": "Dear {name},\n\nPlease find attached our shipping instructions for {ref}{booking}."
@@ -3212,6 +3226,7 @@ def all_strings() -> list[str]:
         *MILESTONE_LABELS.values(),
         *CALENDAR_LABELS.values(),
         *SHIPMENT_EVENTS.values(),
+        *SHIPMENT_DOCUMENT_EVENTS.values(),
         *SHIPMENT.values(),
         *RISK_REASONS.values(),
         *REMINDERS.values(),
@@ -5401,6 +5416,8 @@ QUALITY: Final[dict[str, str]] = {
     "inspection_quantity_unit": "Give the quantity with its unit.",
     "inspection_shelf_life": "The batch can't expire before it was made.",
     "spec_choose": "Several grades of this product apply on that date: choose the specification.",
+    "inspection_lot_unlinked": "Quality check {ref} removed from this lot",
+    "inspection_lot_changed": "Quality check {ref}: {status}, {outcome}",
     "inspection_created": "Quality check {ref} recorded for {sku}",
     "inspection_updated": "Quality check {ref} updated",
     "inspection_completed": "Quality check {ref} completed: {outcome}",

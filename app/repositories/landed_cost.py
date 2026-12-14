@@ -7,6 +7,7 @@ import builtins
 import uuid
 from collections.abc import Collection
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,7 +26,7 @@ from app.models.import_side import CustomsDutyLine
 from app.models.payments import FxRateRecord
 from app.models.shipment import Shipment, ShipmentLine
 from app.models.tenant import Tenant
-from app.repositories.shipment_costs import RateRow
+from app.repositories.shipment_costs import RateRow, ShipmentCostsRepository
 
 # A quote counts as the shipment's freight once it is chosen (selected, or booked from).
 CHOSEN_QUOTE_STATUSES = (
@@ -80,6 +81,18 @@ class LandedCostRepository:
             .order_by(CustomsDeclarationLine.line_no, CustomsDutyLine.position)
         )
         return list((await self.db.execute(stmt)).scalars().all())
+
+    async def billed_freight(
+        self, shipment_id: uuid.UUID
+    ) -> builtins.list[tuple[uuid.UUID, Decimal, str, date]]:
+        """Direct freight shares only. Keep one amount per bill before currency conversion."""
+        shares = await ShipmentCostsRepository(self.db).billed_services(shipment_id, None)
+        totals: dict[tuple[uuid.UUID, str, date], Decimal] = {}
+        for share in shares:
+            if share.cost_category == "freight":
+                key = (share.bill_id, share.currency, share.bill_date)
+                totals[key] = totals.get(key, Decimal(0)) + share.amount
+        return [(bid, amount, cur, day) for (bid, cur, day), amount in totals.items()]
 
     async def chosen_quote(self, shipment_id: uuid.UUID) -> FreightQuote | None:
         """The freight quote chosen for the shipment; the latest changed when several are."""

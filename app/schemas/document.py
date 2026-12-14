@@ -221,7 +221,7 @@ class DocumentPageRead(BaseModel):
     width_px: int
     height_px: int
     has_text_layer: bool
-    image_url: str  # API path; redirects to a short-lived signed URL
+    image_url: str  # Authenticated API path or opt-in short-lived signed URL.
 
 
 class DocumentVersionRef(BaseModel):

@@ -474,16 +474,24 @@ class ShipmentService:
     async def timeline(self, shipment_id: uuid.UUID) -> ShipmentTimeline:
         s = await self._require(shipment_id)
         events, _ = await self._r.events.feed(
-            subject_type="shipment", subject_id=s.id, cursor=None, limit=TIMELINE_EVENT_LIMIT
+            subject_type="shipment",
+            subject_id=s.id,
+            cursor=None,
+            limit=TIMELINE_EVENT_LIMIT,
+            shipment_document_types=tuple(copy.SHIPMENT_DOCUMENT_EVENTS),
         )
         items = [
             TimelineItem(
                 kind=TimelineItemKind.EVENT,
                 at=e.created_at,
                 type=e.type,
-                label=copy.SHIPMENT_EVENTS.get(e.type, e.type),
+                label=copy.SHIPMENT_DOCUMENT_EVENTS.get(e.type)
+                or copy.SHIPMENT_EVENTS.get(e.type, e.type),
                 actor_type=e.actor_type,
-                payload=e.payload,
+                # Do not expose private document details to shipment viewers.
+                payload={"document_type_code": e.payload.get("document_type_code")}
+                if e.subject_type == "document"
+                else e.payload,
             )
             for e in events
             if e.type not in _TRACK_EVENTS

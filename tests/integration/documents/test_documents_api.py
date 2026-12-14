@@ -362,6 +362,16 @@ async def test_page_image_before_and_after_rendering(
     assert location.startswith(f"fake://tenants/{ws.tenant_id}/documents/pages/{body['sha256']}/")
     key = location.removeprefix("fake://").split("?")[0]
     assert storage.objects[key][1] == "image/png"
+    direct = await client.get(f"{URL}/{body['id']}?signed_pages=true", headers=ws.headers())
+    assert direct.status_code == 200
+    assert direct.headers["cache-control"] == "no-store"
+    pages = direct.json()["pages"]
+    assert [p["page_number"] for p in pages] == [1, 2]
+    assert pages[1]["image_url"] == location
+    assert "expires=300" in pages[0]["image_url"]
+    assert pages[0]["image_url"] != pages[1]["image_url"]
+    denied = await client.get(f"{URL}/{body['id']}?signed_pages=true")
+    assert denied.status_code == 401
     missing = await client.get(f"{URL}/{body['id']}/pages/3.png", headers=ws.headers())
     assert missing.status_code == 404
     assert "doesn't exist" in missing.json()["detail"]
@@ -474,7 +484,7 @@ async def test_other_tenants_documents_are_invisible(
     client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace, storage: FakeStorage
 ) -> None:
     mine = await uploaded(client, ws, document_type_code="CI")
-    for path in ("", "/download", "/fields", "/pages/1.png"):
+    for path in ("", "?signed_pages=true", "/download", "/fields", "/pages/1.png"):
         r = await client.get(f"{URL}/{mine['id']}{path}", headers=other_ws.headers())
         assert r.status_code == 404, path
     assert (await client.get(URL, headers=other_ws.headers())).json()["items"] == []

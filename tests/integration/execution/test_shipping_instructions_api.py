@@ -87,3 +87,31 @@ async def test_si_send_guards(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert (await client.post(url, json={}, headers=viewer)).status_code == 403
     missing = f"{URL}/01936f1e-0000-7000-8000-000000000000/send-shipping-instructions"
     assert (await client.post(missing, json={}, headers=ws.headers())).status_code == 404
+
+
+async def test_regenerate_si_if_forwarder_changes_before_dispatch(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = (await booked(client, ws))["id"]
+    old = await call(client, ws, "POST", GEN, {"type": "SI", "shipment_id": sid}, code=201)
+    forwarder, _ = await forwarder_with_contact(client, ws)
+    shipment = await call(client, ws, "GET", f"{URL}/{sid}")
+    changed = await client.patch(
+        f"{URL}/{sid}",
+        json={"forwarder_id": forwarder},
+        headers={**ws.headers(), "If-Match": f'W/"{shipment["version"]}"'},
+    )
+    assert changed.status_code == 200, changed.text
+    url = f"{URL}/{sid}/send-shipping-instructions"
+    response = await client.post(url, json={"confirm_first_contact": True}, headers=ws.headers())
+    assert response.status_code == 409, response.text
+    assert response.json()["details"]["code"] == "si_forwarder_changed"
+    messages = await call(
+        client, ws, "GET", f"/api/v1/messages?subject_type=shipment&subject_id={sid}"
+    )
+    assert messages["items"] == []
+    new = await call(client, ws, "POST", GEN, {"type": "SI", "shipment_id": sid}, code=201)
+    assert old["document_id"] != new["document_id"]
+    sent = await call(client, ws, "POST", url, {"confirm_first_contact": True}, code=201)
+    assert sent["party_id"] == forwarder
+    assert [a["document_id"] for a in sent["attachments"]] == [new["document_id"]]
