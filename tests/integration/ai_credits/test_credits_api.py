@@ -3,12 +3,14 @@ permissions and tenant isolation."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
 
+from app.core import clock
 from app.core.ai_credits import CreditEntryKind
 from app.core.ai_usage import Meter
 from app.core.constants import Role
@@ -197,3 +199,25 @@ async def test_ledger_is_per_workspace(
     assert D(overview["used_this_cycle"]) == D(0)
     assert overview["by_meter"] == []
     assert D(overview["balance"]) == D(7)
+
+
+async def test_credit_overview_uses_one_posting_clock_across_cycles(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+) -> None:
+    # The database wall clock can lag the app clock. Usage posted after a grant
+    # must count in that cycle, even if an earlier cycle also contains usage.
+    with clock.frozen_at(clock.now() + timedelta(minutes=5)):
+        await grant(ws, 100)
+        await record(ws, Meter.DOCUMENT_PAGES_READ, 3, new_key(Meter.DOCUMENT_PAGES_READ))
+        first = (await _get(client, ws)).json()
+        assert D(first["used_this_cycle"]) == D(3)
+        clock.advance(timedelta(seconds=1))
+        renewed = await grant(ws, 50, new_cycle=True)
+        ledger = (await _get(client, ws, "/ledger")).json()["items"]
+        assert ledger[0]["id"] == str(renewed.id)
+        assert ledger[1]["kind"] == "usage"
+        await record(ws, Meter.DOCUMENT_PAGES_READ, 7, new_key(Meter.DOCUMENT_PAGES_READ))
+        second = (await _get(client, ws)).json()
+        assert D(second["used_this_cycle"]) == D(7)
+        assert D(second["balance"]) == D(140)
