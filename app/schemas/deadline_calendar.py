@@ -14,6 +14,7 @@ class CalendarEventKind(StrEnum):
     CUTOFF = "cutoff"
     ETD = "etd"
     ETA = "eta"
+    GUARANTEE_EXPIRY = "guarantee_expiry"
     LC_EXPIRY = "lc_expiry"
     LC_PRESENTATION = "lc_presentation"
     REALISATION_DUE = "realisation_due"
@@ -24,7 +25,13 @@ class CalendarEventKind(StrEnum):
 
 
 # Kinds that show money: only for roles with `finance:read`.
-FINANCE_KINDS = frozenset({CalendarEventKind.PAYMENT_DUE, CalendarEventKind.REALISATION_DUE})
+FINANCE_KINDS = frozenset(
+    {
+        CalendarEventKind.PAYMENT_DUE,
+        CalendarEventKind.REALISATION_DUE,
+        CalendarEventKind.GUARANTEE_EXPIRY,
+    }
+)
 
 # The longest range one request may ask for.
 MAX_RANGE_DAYS = 93
@@ -40,7 +47,14 @@ class CalendarEvent(BaseModel):
         description="Where the deadline applies: the port of loading's zone for a cut-off."
     )
     subject_type: Literal[
-        "shipment", "letter_of_credit", "invoice", "realisation", "product", "party", "task"
+        "shipment",
+        "letter_of_credit",
+        "bank_guarantee",
+        "invoice",
+        "realisation",
+        "product",
+        "party",
+        "task",
     ] = Field(description="The record to open.")
     subject_id: uuid.UUID
     ref: str = Field(description="The record's human reference or name.")
