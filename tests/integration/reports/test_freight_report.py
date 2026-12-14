@@ -202,6 +202,13 @@ async def test_filters(client: httpx.AsyncClient, usd: Workspace, f: Fleet) -> N
             r["values"]["shipment"] for r in (await report(client, h, KEY, filters=filters))["rows"]
         }
 
+    ref = f.refs["s1"]
+    found = await report(client, h, KEY, filters={"q": ref.lower()})
+    assert list(by_ref(found)) == [ref]
+    assert total(found["totals"], "freight_base") == [("USD", "3000.00")]
+    assert await refs(q=ref, mode=["sea_lcl"]) == set()
+    assert await refs(q="missing-shipment") == set()
+    assert await refs(q="DEHAM") == set(f.refs.values())
     assert await refs(mode=["sea_lcl"]) == {f.refs["s2"]}
     assert await refs(mode=["sea_fcl"]) == {f.refs["s1"], f.refs["s3"]}
     assert await refs(mode=["sea_fcl", "sea_lcl"]) == set(f.refs.values())

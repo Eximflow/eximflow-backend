@@ -12,7 +12,7 @@ ALERT_FEED["quotation_below_margin_floor"] = {
     "message": "{customer} · {approver} approved {approved_pct}% (quoted margin {margin_pct}%)",
 }
 ALERT_FEED["documents_incomplete"] = {
-    "title": "{ref} {verb} {date} with {count} {noun} not ready",
+    "title": "{ref} · {count} {noun} not ready · deadline {date}",
     "message": "{names}",
 }
 PURSER_TOOL_LABELS["list_alerts"] = "what needs attention"

@@ -100,7 +100,6 @@ class DocumentsIncompleteAlertSource:
                     due_on=r.departs_on,
                     params={
                         "ref": r.ref,
-                        "verb": "left on" if days_left < 0 else "leaves on",
                         "date": r.departs_on.strftime("%d %b %Y"),
                         "count": str(r.count),
                         "noun": noun,

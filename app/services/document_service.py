@@ -555,6 +555,16 @@ class DocumentService:
 
         code = await self._type_code(meta)
         subject = _subject(meta)
+        if subject is not None and code == OTHER_DOCUMENT_TYPE and meta.received_via_message_id:
+            # OTHER files never supersede each other. A retry of the same inbox save,
+            # however, must not create a second copy (ADR 0097).
+            name, subject_id = subject
+            message = meta.received_via_message_id
+            await self._r.documents.lock_key(f"{tenant}:{name}:{subject_id}:{message}:{sha}")
+            existing = await self._r.documents.current_attachment(
+                subject=name, subject_id=subject_id, type_code=code, message_id=message, sha256=sha
+            )
+            return None, existing
         if subject is not None and code != OTHER_DOCUMENT_TYPE:
             name, subject_id = subject
             await self._r.documents.lock_key(f"{tenant}:{name}:{subject_id}:{code}")
