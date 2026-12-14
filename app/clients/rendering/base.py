@@ -47,6 +47,10 @@ class DocumentRenderer(Protocol):
         ...
 
     # --- #285 document sets
+    async def pdf_page_count(self, data: bytes) -> int:
+        """Count pages without rasterising a PDF or waiting for preview rendering."""
+        ...
+
     async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
         """One PDF holding every page of `files`, in order (ADR 0357). Raises `RenderError` for
         an empty list or a file that isn't a readable PDF."""

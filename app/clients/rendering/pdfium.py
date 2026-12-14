@@ -239,6 +239,9 @@ class PdfiumRenderer:
             doc.close()
 
     # --- #285 document sets
+    async def pdf_page_count(self, data: bytes) -> int:
+        return await asyncio.to_thread(_pdf_page_count, data)
+
     async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
         """Every page of every file, in order, in one new PDF (ADR 0357). Pages are imported
         whole (`FPDF_ImportPagesByIndex`), so text layers and vector content stay as they were.
@@ -253,6 +256,17 @@ class PdfiumRenderer:
 
 
 _NOTHING_TO_MERGE = "There is nothing to merge."
+
+
+def _pdf_page_count(data: bytes) -> int:
+    source = _open_pdf(data)
+    try:
+        count = len(source)
+        if not count:
+            raise RenderError(_EMPTY)
+        return count
+    finally:
+        source.close()
 
 
 def _merge_pdfs(files: list[bytes]) -> bytes:
