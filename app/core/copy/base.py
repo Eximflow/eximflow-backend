@@ -768,6 +768,8 @@ SHIPMENT: Final[dict[str, str]] = {
     "port_unknown": "We don't know the port {code}. Check the UN/LOCODE (for example INNSA).",
     "sales_order_not_found": "We couldn't find that sales order in your workspace.",
     "lc_not_found": "We couldn't find that letter of credit in your workspace.",
+    "order_full": "No unallocated quantity remains on this sales order.",
+    "order_excess": "Sales order line {line} has only {qty} {unit} left to allocate.",
     "from_order_status": "Only a confirmed or partly shipped sales order can be shipped.",
     "from_order_payment": "Set the sales order's payment method before creating its shipment.",
     "from_order_incoterm": "Set the sales order's Incoterm before creating its shipment.",

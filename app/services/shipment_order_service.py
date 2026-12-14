@@ -10,11 +10,12 @@ the printed line total in the order currency, ADR 0023). Everything is written t
 from __future__ import annotations
 
 import uuid
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from pydantic import ValidationError
 
 from app.core import copy
-from app.core.exceptions import NotFoundError, UnprocessableError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.order_constants import SalesOrderStatus
 from app.core.tenancy import TenantContext
 from app.repositories.shipment import ShipmentRepositories
@@ -22,7 +23,9 @@ from app.schemas.shipment import ShipmentCreate, ShipmentLineCreate, ShipmentRea
 from app.schemas.shipment_requirement import ShipmentFromOrder
 from app.services.order_support import OrderRepositories
 from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.shipments.order_capacity import remaining
 from app.services.shipments.proposals import LineAdded
+from app.validators.iso import minor_units
 
 SHIPPABLE = frozenset({SalesOrderStatus.CONFIRMED.value, SalesOrderStatus.PARTIALLY_SHIPPED.value})
 
@@ -46,7 +49,7 @@ class ShipmentFromOrderService:
         self._coordinator = coordinator
 
     async def create(self, sales_order_id: uuid.UUID, data: ShipmentFromOrder) -> ShipmentRead:
-        order = await self._orders.sales_orders.get(sales_order_id)
+        order = await self._orders.sales_orders.get_one(sales_order_id, lock=True)
         if order is None:
             raise NotFoundError(copy.SHIPMENT["sales_order_not_found"])
         if order.status not in SHIPPABLE:
@@ -90,10 +93,20 @@ class ShipmentFromOrderService:
             raise UnprocessableError(
                 _first_error(exc), details={"code": "shipment_invalid"}
             ) from exc
-        shipment = await self._coordinator.create(create)
         if not data.copy_lines:
-            return shipment
+            return await self._coordinator.create(create)
+        cargos: list[ShipmentLineCreate] = []
+        places = minor_units(order.currency)
+        quantum = Decimal(1).scaleb(-min(places if places is not None else 2, 4))
         for line in await self._orders.sales_order_lines.for_parent(order.id):
+            qty = (await remaining(self._shipments.lines, line)).quantize(
+                Decimal("0.0001"), rounding=ROUND_DOWN
+            )
+            if qty <= 0:
+                continue
+            amount = line.line_total
+            if amount is not None and qty != line.quantity:
+                amount = (amount * qty / line.quantity).quantize(quantum, rounding=ROUND_HALF_UP)
             product = await self._shipments.products.get_live(line.product_id)
             hs_code = product.hs_code if product is not None else None
             try:
@@ -102,9 +115,9 @@ class ShipmentFromOrderService:
                     sales_order_line_id=line.id,
                     description=line.description,
                     hs_code=hs_code,
-                    quantity=line.quantity,
+                    quantity=qty,
                     quantity_unit=line.unit,
-                    value_amount=line.line_total,
+                    value_amount=amount,
                     value_currency=order.currency if line.line_total is not None else None,
                     tax_rate_pct=line.tax_rate_pct,  # --- #640 line tax rate
                 )
@@ -112,5 +125,12 @@ class ShipmentFromOrderService:
                 raise UnprocessableError(
                     _first_error(exc), details={"code": "line_invalid", "line_no": line.line_no}
                 ) from exc
+            cargos.append(cargo)
+        if not cargos:
+            raise ConflictError(
+                copy.SHIPMENT["order_full"], details={"code": "sales_order_fully_allocated"}
+            )
+        shipment = await self._coordinator.create(create)
+        for cargo in cargos:
             shipment = (await self._coordinator.apply(shipment.id, LineAdded(line=cargo))).shipment
         return shipment
