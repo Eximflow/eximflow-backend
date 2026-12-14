@@ -8,7 +8,7 @@ currency once, and spreads the shipment-level costs over the lines (`landed_cost
 - duty, non-recoverable and recoverable tax: the duty lines of the shipment's latest import
   declaration that isn't cancelled (#93). `recoverable` True is recoverable tax (shown apart, not
   a cost); False is duty; None is non-recoverable tax with the flag `recoverability_unknown`;
-- freight: the chosen freight quote (selected, or booked from), priced by the freight landed cost;
+- freight: approved freight allocations, otherwise the chosen quote (ADR 0283 §6);
 - insurance: the declaration's `data.insurance` (else zero, `missing: insurance`);
 - broker and port: the customs job's charges, by description (port, terminal, THC, wharf: port);
 - bank and other: none in v1 (`missing: bank`); `extra_cost_sources` is where shipment costs
@@ -187,9 +187,15 @@ class LandedCostService:
                     )
                 )
 
-        quote = await self._repo.chosen_quote(shipment.id)
+        freight = await self._repo.billed_freight(shipment.id)
+        quote = None if freight else await self._repo.chosen_quote(shipment.id)
         destination_lines = False
-        if quote is None:
+        if freight:
+            for bill_id, amount, currency, bill_date in freight:
+                items.append(
+                    CostItem("freight", "vendor_bill", bill_id, amount, currency, bill_date)
+                )
+        elif quote is None:
             missing.append("freight")
         else:
             on_quote = (quote.received_at or quote.created_at).date()
@@ -348,10 +354,14 @@ class LandedCostService:
         )
 
     def costs_visible(self) -> bool:
-        """Landed cost shows freight and broker costs: hidden if either is hidden from the caller
-        (ADR 0145, like other cost reads)."""
-        return field_visible(self._policy, FieldClass.COST, SensitiveResource.FREIGHT) and (
-            field_visible(self._policy, FieldClass.COST, SensitiveResource.CUSTOMS_JOB)
+        """The total can reveal any underlying source's costs (ADR 0145)."""
+        return all(
+            field_visible(self._policy, FieldClass.COST, resource)
+            for resource in (
+                SensitiveResource.FREIGHT,
+                SensitiveResource.CUSTOMS_JOB,
+                SensitiveResource.VENDOR_BILL,
+            )
         )
 
 
