@@ -109,6 +109,32 @@ class DocumentRepository(BaseRepository[Document]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def current_attachment(
+        self,
+        *,
+        subject: str,
+        subject_id: uuid.UUID,
+        type_code: str,
+        message_id: uuid.UUID,
+        sha256: str,
+    ) -> Document | None:
+        """Match a saved file from the same inbound message on the same trade record."""
+        stmt = (
+            select(Document)
+            .where(
+                SUBJECT_COLUMNS[subject] == subject_id,
+                Document.document_type_code == type_code,
+                Document.received_via_message_id == message_id,
+                Document.sha256 == sha256,
+                Document.is_current.is_(True),
+                Document.archived_at.is_(None),
+            )
+            .order_by(Document.created_at, Document.id)
+            .limit(1)
+            .with_for_update()
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def current_unattached(self, *, type_code: str, sha256: str) -> Document | None:
         stmt = (
             select(Document)
