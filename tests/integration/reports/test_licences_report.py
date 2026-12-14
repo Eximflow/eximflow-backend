@@ -170,7 +170,7 @@ async def test_ac1_values_match_ledger(client: httpx.AsyncClient, ws: Workspace)
     # The type options are the pack's own licence programmes (IN), not every pack's.
     type_column = next(c for c in lic["columns"] if c["key"] == "type")
     assert _codes(type_column) == {AA, EPCG, "EOU_SEZ"}
-    assert {f["key"] for f in lic["filters"]} == {"type", "status", "eo_deadline"}
+    assert {f["key"] for f in lic["filters"]} == {"type", "status", "eo_deadline", "q"}
     assert {g["key"] for g in lic["group_by"]} == {"type", "status"}
 
     data = await report(client, h, "licences")
@@ -267,6 +267,8 @@ async def test_ac3_filters_groups(client: httpx.AsyncClient, ws: Workspace) -> N
     await _ledger(client, ws)
     h = ws.headers()
     got = await report(client, h, "licences", filters={"type": [AA]})
+    search = await report(client, h, "licences", filters={"q": "aa-0312"})
+    assert _numbers(search) == ["SYN-AA-0312"]
     assert _numbers(got) == ["SYN-AA-USD", "SYN-AA-0312"]
     assert total(got["totals"], "eo_balance_base") == [("INR", "3960000.00")]
     got = await report(client, h, "licences", filters={"type": [AA, EPCG]})

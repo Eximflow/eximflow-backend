@@ -204,6 +204,9 @@ async def test_ac5_groups(client: httpx.AsyncClient, usd: Workspace, w: World) -
     # Sorting by a computed column, then walking every page, keeps every row once.
     walked = await every_row(client, h, KEY, sort="-actual_cost_base", limit=1)
     assert [r["values"]["actual_cost_base"] for r in walked] == ["2100.00", None]
+    ref = plain["rows"][0]["values"]["shipment"]
+    found = await report(client, h, KEY, filters={"q": ref.lower()})
+    assert [r["values"]["shipment"] for r in found["rows"]] == [ref]
     # Filters on the shipment: one buyer; an ETD range that excludes (no ETD is outside it).
     buyer_id = ok_json(await client.get(f"{SHIP}/{w.s1}", headers=h))["customer_id"]
     assert len((await report(client, h, KEY, filters={"buyer": buyer_id}))["rows"]) == 2
