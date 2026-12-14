@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core import clock
 from app.core.constants import Role
@@ -257,6 +257,45 @@ async def test_ac1_material_not_in_stock_is_recorded_without_a_movement(
     assert iss["lot_quantity"] is None
     assert iss["goods_class"] == "capital_goods"
     assert order["balance"]["sent"] == "250.0000"
+
+
+@pytest.mark.parametrize(
+    ("zone", "hour", "minute", "offset"),
+    [
+        ("Asia/Kolkata", 18, 29, 0),
+        ("Asia/Kolkata", 18, 30, 1),
+        ("UTC", 23, 59, 0),
+        ("UTC", 24, 0, 1),
+    ],
+)
+async def test_job_work_business_date(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    w: World,
+    zone: str,
+    hour: int,
+    minute: int,
+    offset: int,
+) -> None:
+    async with tenant_session(ctx(ws), ws.sessions) as session:
+        await session.execute(
+            text("UPDATE tenants SET timezone = :z WHERE id = :t"), {"z": zone, "t": ws.tenant_id}
+        )
+    order = await create(client, ws, w)
+    lot = await grey_lot(client, ws, w)
+    now = NOW.replace(hour=0, minute=0) + timedelta(hours=hour, minutes=minute)
+    today = (TODAY + timedelta(days=offset)).isoformat()
+    tomorrow = (TODAY + timedelta(days=offset + 1)).isoformat()
+    with clock.frozen_at(now):
+        base = {"product_id": w.grey, "lot_id": lot["id"], "quantity": "10", "unit": "KGM"}
+        future = await issue(client, ws, order, {**base, "issued_on": tomorrow}, code=422)
+        problem(future, 422, "future_date")
+        order = await issue(client, ws, order, {**base, "issued_on": today})
+        used = use(order["issues"][0]["id"], "10")
+        body = {"lines": [line("output", w.dyed, "10", "MTR", used)]}
+        future = await receive(client, ws, order, {**body, "received_on": tomorrow})
+        problem(future, 422, "future_date")
+        ok(await receive(client, ws, order, {**body, "received_on": today}), 201)
 
 
 async def test_ac1_future_issue_date_and_wrong_unit_are_refused(
