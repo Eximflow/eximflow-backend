@@ -86,6 +86,7 @@ from app.schemas.shipment import ShipmentCreate, ShipmentRead, check_incoterm
 from app.services.numbering_service import NumberingService
 from app.services.shipments import reminders, risk, tracks
 from app.services.shipments.execution import ExecutionHandlers
+from app.services.shipments.order_capacity import check_capacity
 from app.services.shipments.outcome import UNCHANGED, Outcome, jsonable
 from app.services.shipments.proposals import (
     EXECUTION_PROPOSALS,
@@ -667,6 +668,13 @@ class ShipmentCoordinator(ExecutionHandlers):
             raise BadRequestError(
                 copy.SHIPMENT["product_not_found"], details={"field": "product_id"}
             )
+        await check_capacity(
+            self._r.lines,
+            s.sales_order_id,
+            line.sales_order_line_id,
+            line.quantity,
+            line.quantity_unit,
+        )
         await self._check_currency(s, line.value_currency, ignore_line=None)
         row = await self._r.lines.add(
             LineRow(
@@ -694,6 +702,15 @@ class ShipmentCoordinator(ExecutionHandlers):
         ):
             raise BadRequestError(
                 copy.SHIPMENT["product_not_found"], details={"field": "product_id"}
+            )
+        if {"quantity", "quantity_unit", "sales_order_line_id"} & values.keys():
+            await check_capacity(
+                self._r.lines,
+                s.sales_order_id,
+                values.get("sales_order_line_id", row.sales_order_line_id),
+                values.get("quantity", row.quantity),
+                values.get("quantity_unit", row.quantity_unit),
+                row.id,
             )
         if "value_currency" in values or "value_amount" in values:
             amount = values.get("value_amount", row.value_amount)

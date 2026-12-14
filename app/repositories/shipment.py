@@ -25,9 +25,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.shipment_constants import ACTIVE_STATUSES, OPEN_TASK_STATUSES, ShipmentGroupBy
+from app.core.shipment_constants import (
+    ACTIVE_STATUSES,
+    OPEN_TASK_STATUSES,
+    ShipmentGroupBy,
+    ShipmentStatus,
+)
 from app.models.letter_of_credit import LetterOfCredit
-from app.models.orders import SalesOrder
+from app.models.orders import SalesOrder, SalesOrderLine
 from app.models.party import Party
 from app.models.product import Product
 from app.models.reference import Port
@@ -293,6 +298,34 @@ class ShipmentRepository(BaseRepository[Shipment]):
 
 class ShipmentLineRepository(BaseRepository[ShipmentLine]):
     model = ShipmentLine
+
+    async def lock_order_line(self, line_id: uuid.UUID) -> SalesOrderLine | None:
+        """Serialize against amendments, cancellations and allocations on sibling shipments."""
+        parent = (
+            select(SalesOrderLine.sales_order_id)
+            .where(SalesOrderLine.id == line_id)
+            .scalar_subquery()
+        )
+        stmt = select(SalesOrder.id).where(SalesOrder.id == parent).with_for_update()
+        if (await self.db.execute(stmt)).scalar_one_or_none() is None:
+            return None
+        return await self.db.get(SalesOrderLine, line_id, populate_existing=True)
+
+    async def allocations(
+        self, line_id: uuid.UUID, exclude: uuid.UUID | None
+    ) -> builtins.list[tuple[Decimal, str]]:
+        stmt = (
+            select(ShipmentLine.quantity, ShipmentLine.quantity_unit)
+            .join(Shipment, Shipment.id == ShipmentLine.shipment_id)
+            .where(
+                ShipmentLine.sales_order_line_id == line_id,
+                Shipment.archived_at.is_(None),
+                Shipment.status != ShipmentStatus.CANCELLED.value,
+            )
+        )
+        if exclude is not None:
+            stmt = stmt.where(ShipmentLine.id != exclude)
+        return [(row[0], row[1]) for row in (await self.db.execute(stmt)).all()]
 
     async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[ShipmentLine]:
         stmt = (

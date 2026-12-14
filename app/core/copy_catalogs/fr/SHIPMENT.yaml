@@ -30,3 +30,5 @@ lc_not_found: "Nous n'avons pas trouvé ce crédit documentaire dans votre espac
 from_order_status: "Seule une commande client confirmée ou partiellement expédiée peut être expédiée."
 from_order_payment: "Définissez le mode de paiement de la commande client avant de créer son expédition."
 from_order_incoterm: "Définissez l'Incoterm de la commande client avant de créer son expédition."
+order_full: "Il ne reste aucune quantité à affecter sur cette commande client."
+order_excess: "Il ne reste que {qty} {unit} à affecter sur la ligne {line} de la commande client."
