@@ -679,7 +679,7 @@ CALENDAR_LABELS: Final[dict[str, str]] = {
 }
 
 # Activity lines for shipment domain events, keyed by event type.
-SHIPMENT_EVENTS: Final[dict[str, str]] = {
+SHIPMENT_DOCUMENT_EVENTS: Final[dict[str, str]] = {
     "document.uploaded": "Document uploaded",
     "document.version_added": "Document version uploaded",
     "document.generated": "Document generated",
@@ -690,6 +690,9 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "document.issued": "Document issued",
     "document.approved": "Document approved",
     "document.rejected": "Document rejected",
+}
+
+SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.created": "Shipment created",
     "shipment.updated": "Shipment details updated",
     "shipment.track_changed": "Status changed",
@@ -3223,6 +3226,7 @@ def all_strings() -> list[str]:
         *MILESTONE_LABELS.values(),
         *CALENDAR_LABELS.values(),
         *SHIPMENT_EVENTS.values(),
+        *SHIPMENT_DOCUMENT_EVENTS.values(),
         *SHIPMENT.values(),
         *RISK_REASONS.values(),
         *REMINDERS.values(),

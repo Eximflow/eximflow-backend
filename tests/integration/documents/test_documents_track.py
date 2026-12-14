@@ -88,4 +88,9 @@ async def test_timeline_links_only_own_document_versions_and_reviews(
         "document.uploaded",
         "document.version_added",
     ]
+    assert {i["type"]: i["label"] for i in events} == {
+        "document.uploaded": "Document uploaded",
+        "document.version_added": "Document version uploaded",
+        "document.approved": "Document approved",
+    }
     assert all(i["payload"] == {"document_type_code": "BL_DRAFT"} for i in events)

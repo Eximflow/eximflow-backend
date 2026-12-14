@@ -478,16 +478,15 @@ class ShipmentService:
             subject_id=s.id,
             cursor=None,
             limit=TIMELINE_EVENT_LIMIT,
-            shipment_document_types=tuple(
-                k for k in copy.SHIPMENT_EVENTS if k.startswith("document.")
-            ),
+            shipment_document_types=tuple(copy.SHIPMENT_DOCUMENT_EVENTS),
         )
         items = [
             TimelineItem(
                 kind=TimelineItemKind.EVENT,
                 at=e.created_at,
                 type=e.type,
-                label=copy.SHIPMENT_EVENTS.get(e.type, e.type),
+                label=copy.SHIPMENT_DOCUMENT_EVENTS.get(e.type)
+                or copy.SHIPMENT_EVENTS.get(e.type, e.type),
                 actor_type=e.actor_type,
                 # Do not expose private document details to shipment viewers.
                 payload={"document_type_code": e.payload.get("document_type_code")}
