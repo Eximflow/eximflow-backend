@@ -1127,10 +1127,10 @@ class SnapshotLoader:
         )
         lc = await self._lc(shipment.lc_id) if shipment.lc_id else None
         self._require(doc_type, lines, containers, booking, lc, shipment.payment_method)
-        packages, packing_totals = (
+        packages, packing_totals, containers = (
             await self._packing(shipment.id, rows, containers)
             if doc_type in (ComposeDocType.PL, ComposeDocType.LABELS)  # --- #324
-            else ([], None)
+            else ([], None, containers)
         )
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
@@ -1341,20 +1341,23 @@ class SnapshotLoader:
         self,
         shipment_id: uuid.UUID,
         lines: Sequence[ShipmentLine],
-        containers: Sequence[ContainerSnap],
-    ) -> tuple[list[PackageSnap], PackingTotalsSnap | None]:
+        containers: list[ContainerSnap],
+    ) -> tuple[list[PackageSnap], PackingTotalsSnap | None, list[ContainerSnap]]:
         """The packing list's package ranges and declared totals (ADR 0092), when one exists."""
         pl = await self._r.shipments.packing_lists.for_shipment(shipment_id)
         if pl is None:
-            return [], None
+            return [], None, containers
         rows = await self._r.shipments.packages.for_list(pl.id)
         by_line = {line.id: line for line in lines}
         numbers = {c.id: c.number for c in containers}
         out: list[PackageSnap] = []
         facts: list[packing.RowTotals] = []
+        assigned: dict[uuid.UUID, list[packing.RowTotals]] = {}
         for row in rows:
             t = packing.row_totals(row_facts(row))
             facts.append(t)
+            if row.container_id is not None:
+                assigned.setdefault(row.container_id, []).append(t)
             line = by_line.get(row.shipment_line_id)
             dims = None
             if row.length is not None and row.width is not None and row.height is not None:
@@ -1382,8 +1385,25 @@ class SnapshotLoader:
                     dimensions=dims,
                 )
             )
+        # Package assignments can precede stuffing. Use those same ranges for empty
+        # container summaries, leaving recorded contents and earlier snapshots intact.
+        summaries = containers.copy()
+        for index, container in enumerate(containers):
+            if container.packages_count or container.id is None or container.id not in assigned:
+                continue
+            totals = packing.totals(assigned[container.id])
+            summaries[index] = container.model_copy(
+                update={
+                    "packages_count": totals.packages,
+                    "net_weight": totals.net_kg,
+                    "gross_weight": totals.gross_kg,
+                    "content_weight_unit": "KGM"
+                    if totals.net_kg is not None or totals.gross_kg is not None
+                    else None,
+                }
+            )
         computed = packing.totals(facts)
-        return out, PackingTotalsSnap(
+        declared = PackingTotalsSnap(
             packages=computed.packages,
             net_weight_kg=(
                 pl.total_net_weight_kg if pl.total_net_weight_kg is not None else computed.net_kg
@@ -1396,6 +1416,7 @@ class SnapshotLoader:
             volume_m3=pl.total_volume_m3 if pl.total_volume_m3 is not None else computed.volume_m3,
             shipping_marks=pl.shipping_marks,
         )
+        return out, declared, summaries
 
     async def _lc(self, lc_id: uuid.UUID) -> LCSnap | None:
         lc = await self._r.lookups.letter_of_credit(lc_id)
