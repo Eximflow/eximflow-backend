@@ -490,7 +490,8 @@ async def test_the_order_margin_queries_grow_by_a_constant_per_shipment(
     make_workspace: WorkspaceFactory,
     api_engine: AsyncEngine,
 ) -> None:
-    w = await build(client, usd)  # two shipments
+    # Reserve 100 KGM of the 1000 KGM order for the third shipment.
+    w = await build(client, usd, second_qty="300")
     third = await ship(client, usd, w.order_id, w.order_line_id, "100")
 
     async def measure(order_id: str, headers: dict[str, str]) -> list[str]:
