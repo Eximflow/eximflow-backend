@@ -287,8 +287,9 @@ async def test_customs_invoice_charges_of_a_full_shipment_are_the_orders(
         assert text in html
 
 
-async def test_customs_invoice_charges_of_a_partial_shipment_are_pro_rated(
-    client: httpx.AsyncClient, ws: Workspace
+@pytest.mark.parametrize("document_type", ["CI", "CUSTOMS_INV"])
+async def test_invoice_charges_of_a_partial_shipment_are_pro_rated(
+    client: httpx.AsyncClient, ws: Workspace, document_type: str
 ) -> None:
     w = await world(client, ws)
     # The order is worth twice the shipment: half of each amount, rounded once (143.275 -> 143.28).
@@ -300,7 +301,7 @@ async def test_customs_invoice_charges_of_a_partial_shipment_are_pro_rated(
         discount="500.00",
         line_total="40000.00",
     )
-    gen = await generate(client, ws, "CUSTOMS_INV", shipment_id=w.shipment["id"])
+    gen = await generate(client, ws, document_type, shipment_id=w.shipment["id"])
     html = await html_of(client, ws, gen)
     for text in ("600.50", "143.28", "250.00", "20,493.78"):
         assert text in html

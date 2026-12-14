@@ -1660,10 +1660,9 @@ def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> di
         out |= _line_fields(
             view, ("description", "hs_code", "quantity", "unit", "unit_price", "amount")
         )
-        if doc is ComposeDocType.PI:
-            for key in ("subtotal", "discount", "freight", "insurance"):
-                if view["totals"][key]:
-                    out[f"totals.{key}"] = view["totals"][key]
+        for key in ("subtotal", "discount", "freight", "insurance"):
+            if view["totals"][key]:
+                out[f"totals.{key}"] = view["totals"][key]
         if doc is ComposeDocType.CI and view["lc"]:
             out["lc.number"] = view["lc"]["number"]
             out["goods.description"] = view["goods"]["description"]
