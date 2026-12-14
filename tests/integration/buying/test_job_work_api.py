@@ -306,6 +306,8 @@ async def test_ac2_ac3_the_ticket_example_receipt_lots_cost_and_balance(
 
     made = ok(await client.get(f"{LOTS}/{output['lot_id']}", headers=ws.headers()))
     assert made["source"] == "job_work"
+    assert made["job_work_order_id"] == order["id"]
+    assert made["job_work_receipt_id"] == rc["id"]
     assert (made["on_hand_qty"], made["unit"]) == ("4700.0000", "MTR")
     assert made["location_id"] == lot["location_id"]
     assert made["supplier_id"] == w.worker

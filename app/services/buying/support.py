@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.core import clock, copy
-from app.core.buying_constants import LOT_EXPIRY_TIMER, LotStatus
+from app.core.buying_constants import LOT_EXPIRY_TIMER, LotSource, LotStatus
 from app.core.exceptions import UnprocessableError
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
@@ -200,11 +200,15 @@ class BuyingBase:
         receipts = await self._r.lookups.receipt_refs(
             [lot.goods_receipt_id for lot in lots if lot.goods_receipt_id is not None]
         )
+        jobs = await self._r.lookups.job_receipts(
+            [lot.id for lot in lots if lot.source == LotSource.JOB_WORK]
+        )
         on = today()
         return [
             lot_read(
                 lot,
                 product=products.get(lot.product_id),
+                job_receipt=jobs.get(lot.id),
                 supplier_name=names.get(lot.supplier_id) if lot.supplier_id else None,
                 receipt_ref=receipts.get(lot.goods_receipt_id) if lot.goods_receipt_id else None,
                 on=on,
@@ -226,6 +230,7 @@ def lot_read(
     alert_days: int,
     costs_visible: bool,
     suppliers_visible: bool = True,
+    job_receipt: tuple[uuid.UUID, uuid.UUID] | None = None,
 ) -> LotRead:
     state = expiry_state(lot.expires_on, on, alert_days)
     read = LotRead.model_validate(lot).model_copy(
@@ -237,6 +242,8 @@ def lot_read(
             "expiry_state_label": copy.EXPIRY_STATE_LABELS[state.value],
             "supplier_name": supplier_name,
             "goods_receipt_ref": receipt_ref,
+            "job_work_order_id": job_receipt[0] if job_receipt else None,
+            "job_work_receipt_id": job_receipt[1] if job_receipt else None,
             "available_qty": lot_available(lot, on),
             "costs_visible": costs_visible,
         }

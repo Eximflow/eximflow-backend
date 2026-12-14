@@ -298,6 +298,8 @@ class LotRead(_ReadModel):
     status_label: str = ""
     hold_reason: str | None
     source: LotSource
+    job_work_order_id: uuid.UUID | None = None
+    job_work_receipt_id: uuid.UUID | None = None
     batch_number: str | None
     manufactured_on: date | None
     expires_on: date | None
