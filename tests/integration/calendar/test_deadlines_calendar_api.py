@@ -692,3 +692,47 @@ async def test_all_day_dates_follow_the_callers_offset(
     end = datetime(2031, 4, 1, tzinfo=tz)
     items = await fetch(client, ws.headers(), start, end, kinds=["lc_expiry"])
     assert [i["at"][:10] for i in items] == ["2031-03-01"]
+
+
+async def test_live_guarantee_expiry_is_scoped_and_removed_on_release(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    from app.core import clock
+    from tests.integration.money import test_bank_guarantees_api as bg
+
+    with clock.frozen_at(bg.NOW):
+        start = datetime(2027, 2, 3, tzinfo=UTC)
+        end = start + timedelta(days=1)
+        made = await bg.make(
+            client, ws, purpose="performance", expiry_date="2027-02-03", our_ref="BG-60"
+        )
+        assert made["days_to_expiry"] == 60
+        assert await fetch(client, ws.headers(), start, end) == []
+        active = await bg.activate(client, ws, made)
+        events = await fetch(client, ws.headers(), start, end)
+        assert len(events) == 1
+        event = events[0]
+        assert event["kind"] == "guarantee_expiry"
+        assert event["subject_type"] == "bank_guarantee"
+        assert event["subject_id"] == active["id"]
+        assert event["ref"] == "BG-60"
+        assert event["all_day"]
+        assert datetime.fromisoformat(event["at"]) == start
+        assert await fetch(client, ws.headers(), start - timedelta(days=1), start) == []
+        assert await fetch(client, other_ws.headers(), start, end) == []
+        viewer = await ws.add_member(Role.VIEWER)
+        assert await fetch(client, viewer, start, end) == []
+        finance, member = await bg.member_headers(client, ws, Role.FINANCE)
+        assert await fetch(client, finance, start, end, ["guarantee_expiry"]) == events
+        dxb = await bg.dubai_entity(client, ws)
+        bg.ok(
+            await client.put(
+                f"{bg.API}/workspace/members/{member}/entities",
+                json={"entity_ids": [dxb["id"]]},
+                headers=ws.headers(),
+            )
+        )
+        assert await fetch(client, finance, start, end) == []
+        assert await fetch(client, finance, start, end, ["guarantee_expiry"]) == []
+        bg.ok(await bg.move(client, ws, active, "released", reason="Original returned"))
+        assert await fetch(client, ws.headers(), start, end) == []
