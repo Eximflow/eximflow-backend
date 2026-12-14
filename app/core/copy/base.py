@@ -4507,6 +4507,7 @@ SCREENING: Final[dict[str, str]] = {
     ),
     "reason_short": "Give a reason of at least {min} characters; it is kept with the decision.",
     "no_lists": "No sanctions list is loaded yet, so nothing was screened.",
+    "partial": "Incomplete screening. Lists not checked: {lists}.",
     "screened_clear": "Screened {name} against {lists}: no match",
     "screened_hits": "Screened {name} against {lists}: {count} possible match(es) to review",
     "decided_cleared": "Cleared {list} entry {ref} ({listed}) for {name}: {reason}",
