@@ -13,6 +13,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import clock, copy
+from app.core.copy import base as base_copy
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.rules_constants import STAGE_ORDER as REQUIREMENT_STAGES
 from app.core.rules_constants import (
@@ -478,14 +479,14 @@ class ShipmentService:
             subject_id=s.id,
             cursor=None,
             limit=TIMELINE_EVENT_LIMIT,
-            shipment_document_types=tuple(copy.SHIPMENT_DOCUMENT_EVENTS),
+            shipment_document_types=tuple(base_copy.SHIPMENT_DOCUMENT_EVENTS),
         )
         items = [
             TimelineItem(
                 kind=TimelineItemKind.EVENT,
                 at=e.created_at,
                 type=e.type,
-                label=copy.SHIPMENT_DOCUMENT_EVENTS.get(e.type)
+                label=base_copy.SHIPMENT_DOCUMENT_EVENTS.get(e.type)
                 or copy.SHIPMENT_EVENTS.get(e.type, e.type),
                 actor_type=e.actor_type,
                 # Do not expose private document details to shipment viewers.
