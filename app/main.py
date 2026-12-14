@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import iter_route_contexts
 
 from app.api.openapi import install_openapi, operation_id
 from app.api.v1.router import api_router
@@ -48,7 +49,7 @@ log = get_logger("startup")
 
 
 @contextlib.asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     # --- #18 production config: refuse to serve on an unsafe configuration (ADR 0260). The
     # check already ran in `create_app`; its warnings were logged there.
     from app.core.production_checks import ensure_production_config
@@ -78,7 +79,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except Exception:  # noqa: BLE001
         log.warning("staff_org_workspace_not_checked")
     # --- end #168
-    log.info("startup", cell_id=settings.cell_id, app_env=settings.app_env.value)
+    # FastAPI resolves nested router dependencies lazily. Build each worker's route
+    # cache before accepting traffic so the first stream connection does not pay that cost.
+    route_count = sum(1 for _ in iter_route_contexts(application.routes))
+    log.info(
+        "startup", routes=route_count, cell_id=settings.cell_id, app_env=settings.app_env.value
+    )
     try:
         yield
     finally:

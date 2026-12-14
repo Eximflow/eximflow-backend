@@ -143,3 +143,11 @@ def test_correction_copy_renders() -> None:
     )
     assert "EXP-1" in body
     assert "HS code should be 5205.23" in body
+
+
+def test_shipment_document_events_are_local_to_the_timeline() -> None:
+    from app.core.copy import base
+
+    assert base.SHIPMENT_DOCUMENT_EVENTS["document.uploaded"] == "Document uploaded"
+    assert copy.event_line("document.uploaded", {}) == "Document received"
+    assert not hasattr(copy, "SHIPMENT_DOCUMENT_EVENTS")
