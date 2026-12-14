@@ -13,6 +13,7 @@
   <div class="party"><h3>{{ t.parties.supplier }}</h3><div class="name">{{ m.f("buyer.name", buyer.name) }}</div>{{ m.block("buyer.address", buyer.address) }}{% for x in buyer.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
 </div>
 <table class="meta">
+  {% if refs.ship_to_lines %}<tr><th>{{ t.transport.place_of_delivery }}</th><td>{% for line in refs.ship_to_lines %}<div>{{ line }}</div>{% endfor %}</td></tr>{% endif %}
   {% if terms.incoterm %}<tr><th>{{ t.terms.delivery_terms }}</th><td>{{ m.f("incoterm", terms.incoterm) }} {% if terms.incoterm_place %}{{ m.f("incoterm.place", terms.incoterm_place) }}{% endif %} (Incoterms&reg; 2020)</td></tr>{% endif %}
   {% if terms.payment_terms %}<tr><th>{{ t.terms.payment_terms }}</th><td>{{ terms.payment_terms }}</td></tr>{% endif %}
   <tr><th>{{ t.terms.currency }}</th><td>{{ m.f("invoice.currency", terms.currency) }}</td></tr>
