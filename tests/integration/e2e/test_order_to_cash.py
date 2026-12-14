@@ -332,18 +332,17 @@ async def test_rfq_email_to_realisation_across_every_module(
             },
         )
         box = m.containers[0]
-        container = await post(
-            client,
-            ws,
-            f"{SHIP}/{sid}/containers",
-            {
-                "booking_id": booking["id"],
-                "container_number": box.number,
-                "size_type": box.size_type,
-                "seal_numbers": [box.seal],
-            },
-        )
+        container_payload = {
+            "booking_id": booking["id"],
+            "container_number": box.number,
+            "size_type": box.size_type,
+            "seal_numbers": [box.seal],
+        }
+        container_url = f"{SHIP}/{sid}/containers"
+        container = await post(client, ws, container_url, container_payload)
         assert container["container_number"] == box.number
+        duplicate = await client.post(container_url, json=container_payload, headers=ws.headers())
+        assert duplicate.status_code == 409, duplicate.text
         timers = await rows(
             ws,
             "SELECT count(*) FROM timers WHERE kind = 'shipment.cutoff_reminder' AND subject_id = :id",
