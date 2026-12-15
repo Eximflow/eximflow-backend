@@ -86,6 +86,9 @@ converted at its bill date. When any such share exists it replaces the whole cho
 quote, even if only part of the freight has been billed. There is no charge-level match between
 bills and quotes to establish an unbilled remainder. Missing rates appear in `unconverted`.
 If all those allocations are removed or their bills cancelled, the chosen quote applies again.
+Bank charges use direct bank charge allocations on the same counted service bills. Each
+shipment receives its own share at the bill date. A bank charge never replaces a freight
+quote. Paying the bill does not add the fee again.
 The caller must have cost visibility for freight, customs jobs and vendor bills.
 
 ### 7. The contract (wave 0)

@@ -160,6 +160,7 @@ class FakeRepo:
     quote_rows: list[FreightQuoteLine] = field(default_factory=list)
     charges: list[CustomsJobCharge] = field(default_factory=list)
     rate_rows: list[RateRow] = field(default_factory=list)
+    bank_bills: list[tuple[uuid.UUID, Decimal, str, date]] = field(default_factory=list)
     freight_bills: list[tuple[uuid.UUID, Decimal, str, date]] = field(default_factory=list)
     base: str = "INR"
 
@@ -179,10 +180,12 @@ class FakeRepo:
     async def duty_lines(self, declaration_id: uuid.UUID) -> list[CustomsDutyLine]:
         return self.duty_rows
 
-    async def billed_freight(
+    async def billed_freight_and_bank(
         self, shipment_id: uuid.UUID
-    ) -> list[tuple[uuid.UUID, Decimal, str, date]]:
-        return self.freight_bills
+    ) -> tuple[
+        list[tuple[uuid.UUID, Decimal, str, date]], list[tuple[uuid.UUID, Decimal, str, date]]
+    ]:
+        return self.freight_bills, self.bank_bills
 
     async def chosen_quote(self, shipment_id: uuid.UUID) -> FreightQuote | None:
         return self.quote
@@ -686,3 +689,21 @@ async def test_freight_bills_use_their_own_currency_and_bill_date() -> None:
     assert [row.id for row in read.sources if row.component == "freight"] == [
         bill[0] for bill in repo.freight_bills
     ]
+
+
+async def test_bank_bill_keeps_freight_quote_and_converts_on_bill_date() -> None:
+    repo = cn_in_import()
+    assert repo.shipment_row is not None
+    earlier = date(2026, 11, 28)
+    repo.rate_rows = [
+        RateRow("USD", "INR", earlier, D("80"), uuid.uuid4()),
+        RateRow("USD", "INR", ON, D("85"), uuid.uuid4()),
+    ]
+    fee, unknown = uuid.uuid4(), uuid.uuid4()
+    repo.bank_bills = [(fee, D("10"), "USD", earlier), (unknown, D("7"), "EUR", earlier)]
+    read = await service(repo).get(repo.shipment_row.id)
+    assert read.totals.bank == D("800")
+    assert [row.bank for row in read.lines] == [D("480"), D("320")]
+    assert read.totals.freight == D("50000")
+    assert [s.id for s in read.sources if s.component == "bank"] == [fee]
+    assert [s.id for s in read.unconverted if s.component == "bank"] == [unknown]
