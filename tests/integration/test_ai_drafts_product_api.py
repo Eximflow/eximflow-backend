@@ -6,6 +6,7 @@ loaded), fake model: filled fields win, AI off, tenant isolation and permissions
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
@@ -128,7 +129,9 @@ async def test_ac1_ac2_product_from_sheet_with_checked_hs_codes(
     assert "Turmeric, dried" in code["display"]  # the seeded IN tariff line
     assert code["evidence"][0]["quote"] == "Turmeric finger dried"
     assert "hs_country" not in f  # the person's own
-    assert "9999" not in str(body)
+    # Random draft and run UUIDs can contain the same digits as the injected code.
+    uuid_pattern = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    assert "9999" not in re.sub(uuid_pattern, "<uuid>", str(body))
     validates(ProductCreate, current, body)
     # One `hs_suggest` call, its own run; the draft row and event cover the form draft.
     assert len(hs_calls(fake_llm)) == 1
