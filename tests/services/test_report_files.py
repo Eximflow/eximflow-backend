@@ -19,7 +19,7 @@ from openpyxl import load_workbook
 from app.clients.pdf.fake import HtmlOnlyRenderer
 from app.core.record_constants import ExportFormat
 from app.core.report_constants import ColumnType
-from app.core.reports import Column, Group
+from app.core.reports import PENDING_DOCUMENTS, Column, Group
 from app.repositories.reports import Aggregate, Amount
 from app.services.reports.files import (
     ReportFileBuilder,
@@ -206,11 +206,13 @@ async def test_csv_rows_only_with_the_group_first() -> None:
     assert (rendered.mime_type, rendered.extension) == ("text/csv", ".csv")
     lines = list(csv.reader(io.StringIO(rendered.data.decode("utf-8-sig"))))
     assert lines[0][:2] == ["Customer", "Order"]
+    assert lines[0].count("Customer") == 1
+    assert all(len(line) == len(COLUMNS) for line in lines)
     assert len(lines) == 4
     assert lines[1][0] == "Alpha GmbH"
-    assert lines[1][6] == "1500.00"
-    assert lines[1][8] == "2026-11-20"
-    assert lines[1][9] == "2026-12-01 01:30"
+    assert lines[1][5] == "1500.00"
+    assert lines[1][7] == "2026-11-20"
+    assert lines[1][8] == "2026-12-01 01:30"
     assert lines[3][0] == "'=cmd|' /C calc'!A0"
 
 
@@ -265,3 +267,34 @@ def test_texts() -> None:
     for bad in ("=1", "+1", "-1", "@x", "\tx"):
         assert safe_text(bad).startswith("'")
     assert safe_text("plain") == "plain"
+
+
+@pytest.mark.parametrize("grouped", [True, False])
+async def test_pending_documents_csv_has_one_shipment_column(grouped: bool) -> None:
+    report = PENDING_DOCUMENTS
+    group = next(g for g in report.groups if g.key == "shipment") if grouped else None
+    layout = ReportLayout("Pending documents", report.columns, group, "INR", ZONE, [])
+    with tempfile.SpooledTemporaryFile() as spool:
+        builder = ReportFileBuilder(
+            ExportFormat.CSV,
+            layout,
+            spool,
+            group_totals={},
+            group_labels={A: "EXP-01", B: "EXP-02"},
+        )
+        for key, ref, doc in (
+            (A, "EXP-01", "Invoice"),
+            (A, "EXP-01", "Packing list"),
+            (B, "EXP-02", "Certificate"),
+        ):
+            builder.add([{"shipment_id": key, "shipment_ref": ref, "document": doc}])
+        export = await builder.finish(TOTAL, None)
+    header, *rows = list(csv.reader(io.StringIO(export.data.decode("utf-8-sig"))))
+    assert header.count("Shipment") == 1
+    assert header == [c.title for c in report.columns]
+    assert all(len(row) == len(header) for row in rows)
+    assert [(row[0], row[header.index("Document")]) for row in rows] == [
+        ("EXP-01", "Invoice"),
+        ("EXP-01", "Packing list"),
+        ("EXP-02", "Certificate"),
+    ]
