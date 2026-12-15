@@ -34,6 +34,7 @@ from app.repositories.base import BaseRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.platform_access import CustomRoleRepository
+from app.repositories.product import ProductRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.reports import ReportRepository
 
@@ -88,18 +89,11 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
                 )
             return _created(stmt, Party, f).order_by(Party.legal_name, Party.id)
         case ExportResource.PRODUCTS:
-            stmt = select(Product).where(Product.archived_at.is_(None))
-            if f.category:
-                stmt = stmt.where(Product.category == f.category)
-            if f.is_dg is not None:
-                stmt = stmt.where(Product.is_dg.is_(f.is_dg))
-            if f.q:
-                stmt = stmt.where(
-                    or_(
-                        Product.name.ilike(_like(f.q), escape="\\"),
-                        Product.sku.ilike(_like(f.q), escape="\\"),
-                    )
+            stmt = select(Product).where(
+                *ProductRepository.filters(
+                    category=f.category, is_dg=f.is_dg, q=f.q, include_archived=False
                 )
+            )
             return _created(stmt, Product, f).order_by(Product.name, Product.id)
         case ExportResource.SHIPMENTS:
             stmt = (

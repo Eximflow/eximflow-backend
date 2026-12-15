@@ -253,3 +253,30 @@ async def test_shipment_export_carries_the_status_tracks(
         "not_invoiced",
         "not_started",
     )
+
+
+async def test_product_xlsx_search_matches_hs_prefix_and_sku(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    from tests.integration.products.support import product
+
+    await product(client, ws, sku="QA1215-SB", name="Synthetic benzoate", hs_code="29163100")
+    await product(client, ws, sku="QA1215-ACE", name="Acetone")
+    for query in ("291631", "1215-SB", "Synthetic benzoete"):
+        job = await ok(
+            await client.post(
+                URL,
+                json={
+                    "resource": "products",
+                    "format": "xlsx",
+                    "columns": ["sku"],
+                    "filters": {"q": query},
+                },
+                headers=ws.headers(),
+            ),
+            202,
+        )
+        await _run(ws, storage, job["id"])
+        book = load_workbook(io.BytesIO(await _content(storage, ws, job["id"], "xlsx")))
+        assert book.active is not None
+        assert list(book.active.values) == [("SKU",), ("QA1215-SB",)]
