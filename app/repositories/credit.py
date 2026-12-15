@@ -160,6 +160,18 @@ class ExposureRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
+    async def projectable_order(
+        self, party_id: uuid.UUID, order_id: uuid.UUID
+    ) -> SalesOrder | None:
+        """The draft itself must be visible in the current entity scope, unlike aggregates."""
+        stmt = select(SalesOrder).where(
+            SalesOrder.id == order_id,
+            SalesOrder.customer_id == party_id,
+            SalesOrder.archived_at.is_(None),
+            SalesOrder.status.in_((SalesOrderStatus.DRAFT, SalesOrderStatus.PI_ISSUED)),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def unpaid_invoices(self, party_id: uuid.UUID) -> builtins.list[Amount]:
         stmt = (
             select(Invoice.currency, func.sum(Invoice.outstanding_amount), func.count(Invoice.id))
