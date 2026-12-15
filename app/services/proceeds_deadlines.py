@@ -89,5 +89,5 @@ def _record_item(rec: ProceedsRecord, today: date, visible: bool) -> ProceedsIte
         amount=rec.amount if visible else None,
         deadline=rec.deadline,
         days_left=(rec.deadline - today).days,
-        href="/payments/realisation",
+        href=f"/payments/realisation?id={rec.id}",
     )

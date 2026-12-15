@@ -370,7 +370,7 @@ async def test_ac3_new_kinds_in_the_alerts_feed(client: httpx.AsyncClient, ws: W
     assert item["key"] == f"incentive_unclaimed:incentive_claim:{claim}"
     assert (item["kind"], item["severity"]) == ("incentive_unclaimed", "warning")
     assert item["amount"] == {"currency": "INR", "amount": "1200.0000"}
-    assert item["subject"]["href"] == "/payments/incentives"
+    assert item["subject"]["href"] == f"/payments/incentives?id={claim}"
     assert shipment["ref"] in item["subject"]["ref"]
     assert item["due_on"] == days(20).isoformat()
     assert by_id[blocked]["severity"] == "info"

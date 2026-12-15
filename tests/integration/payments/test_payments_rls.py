@@ -159,6 +159,15 @@ async def test_other_tenant_gets_404_through_the_api(
         assert (await client.get(url, headers=other_ws.headers())).status_code == 404, url
     assert ok(await client.get(INVOICES, headers=other_ws.headers()))["items"] == []
     assert ok(await client.get(REALISATION, headers=other_ws.headers()))["items"] == []
+    (rec, *_) = ok(await client.get(REALISATION, headers=filled.headers()))["items"]
+    target = f"{REALISATION}?realisation_id={rec['id']}"
+    assert ok(await client.get(target, headers=filled.headers()))["items"] == [rec]
+    assert ok(await client.get(target, headers=other_ws.headers()))["items"] == []
+    wrong = f"{REALISATION}?realisation_id={pay['id']}"
+    assert ok(await client.get(wrong, headers=filled.headers()))["items"] == []
+    assert (await client.get(f"{target}&status=cancelled", headers=filled.headers())).json()[
+        "items"
+    ] == []
 
 
 def _diff(conn: Connection) -> list[object]:

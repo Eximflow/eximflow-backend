@@ -712,6 +712,7 @@ async def list_realisations(
     stage: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{1,47}$")] = None,
     invoice_id: uuid.UUID | None = None,
     shipment_id: uuid.UUID | None = None,
+    realisation_id: uuid.UUID | None = None,
     cursor: str | None = None,
     limit: Limit = None,
     service: RealisationService = Depends(get_realisation_service),
@@ -721,6 +722,7 @@ async def list_realisations(
         stage=stage,
         invoice_id=invoice_id,
         shipment_id=shipment_id,
+        realisation_id=realisation_id,
         cursor=cursor,
         limit=limit,
     )

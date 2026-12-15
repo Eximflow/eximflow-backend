@@ -786,10 +786,13 @@ class RealisationRepository(BaseRepository[RealisationRecord]):
         stage: str | None,
         invoice_id: uuid.UUID | None,
         shipment_id: uuid.UUID | None,
+        realisation_id: uuid.UUID | None = None,
         cursor: str | None,
         limit: int | None,
     ) -> tuple[builtins.list[RealisationRecord], str | None]:
         stmt = select(RealisationRecord)
+        if realisation_id:
+            stmt = stmt.where(RealisationRecord.id == realisation_id)
         if statuses:
             stmt = stmt.where(RealisationRecord.status.in_(statuses))
         else:
