@@ -2,6 +2,8 @@
 {% import "_macros.html" as m %}
 {# Our purchase order to a supplier: `seller` is our company (the issuer, buying), `buyer` is the
    supplier. Our customer is never printed (back-to-back trades keep it confidential). #}
+{% block section_heading %}h2{% endblock %}
+{% block document %}<main>{{ super() }}</main>{% endblock %}
 {% block heading %}{{ t.supplier_po.heading }}{% endblock %}
 {% block body %}
 <table class="meta">
@@ -9,8 +11,8 @@
   {% if refs.cargo_ready_date %}<tr><th>{{ t.supplier_po.cargo_ready }}</th><td>{{ refs.cargo_ready_date }}</td><th></th><td></td></tr>{% endif %}
 </table>
 <div class="parties">
-  <div class="party"><h3>{{ t.parties.buyer }}</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}{% for x in seller.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
-  <div class="party"><h3>{{ t.parties.supplier }}</h3><div class="name">{{ m.f("buyer.name", buyer.name) }}</div>{{ m.block("buyer.address", buyer.address) }}{% for x in buyer.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
+  <div class="party"><h2>{{ t.parties.buyer }}</h2><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}{% for x in seller.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
+  <div class="party"><h2>{{ t.parties.supplier }}</h2><div class="name">{{ m.f("buyer.name", buyer.name) }}</div>{{ m.block("buyer.address", buyer.address) }}{% for x in buyer.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
 </div>
 <table class="meta">
   {% if refs.ship_to_lines %}<tr><th>{{ t.transport.place_of_delivery }}</th><td>{% for line in refs.ship_to_lines %}<div>{{ line }}</div>{% endfor %}</td></tr>{% endif %}
