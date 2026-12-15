@@ -232,6 +232,53 @@ async def test_a_failed_job_is_marked_and_the_requester_can_retry(
     assert got["error"] == "The export couldn't be created. Try again."
 
 
+async def test_shipment_register_xlsx_preserves_display_columns(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    from tests.integration.shipments.conftest import add_line
+
+    shipment = await make_shipment(client, ws, owner_user_id=str(ws.owner_id))
+    await add_line(client, ws, shipment["id"])
+    columns = ["ref", "customer", "route", "risk", "etd", "eta", "value", "owner"]
+    request = {"resource": "shipments", "format": "xlsx", "columns": columns}
+    job = await ok(await client.post(URL, json=request, headers=ws.headers()), 202)
+    await _run(ws, storage, job["id"])
+    book = load_workbook(io.BytesIO(await _content(storage, ws, job["id"], "xlsx")))
+    assert book.active is not None
+    header, row = list(book.active.values)
+    assert header == ("Number", "Customer", "Route", "Risk", "ETD", "ETA", "Value", "Owner")
+    assert row[0] == shipment["ref"]
+    assert row[1]
+    assert row[2:4] == ("INNSA → DEHAM", shipment["risk_level"])
+    assert row[6:] == ("USD 45000.5000", "Synthetic Owner")
+    viewer = await ws.add_member(Role.VIEWER)
+    for key in ("value", "value_amount", "value_currency"):
+        response = await client.post(URL, json={**request, "columns": [key]}, headers=viewer)
+        assert response.status_code == 403
+
+
+async def test_shipment_register_and_export_share_destination_and_etd(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    expected = await make_shipment(client, ws, etd="2026-12-31T23:59:59Z")
+    await make_shipment(client, ws, etd="2027-01-01T00:00:00Z")
+    await make_shipment(client, ws, etd="2026-11-30T23:59:59Z")
+    await make_shipment(client, ws, destination_country="US", etd="2026-12-25T00:00:00Z")
+    filters: dict[str, Any] = {
+        "destination_country": ["DE", "NL"],
+        "etd_from": "2026-12-01",
+        "etd_to": "2026-12-31",
+    }
+    listing = await ok(await client.get(f"{API}/shipments", params=filters, headers=ws.headers()))
+    assert [item["ref"] for item in listing["items"]] == [expected["ref"]]
+    request = {"resource": "shipments", "columns": ["ref"], "filters": filters, "format": "xlsx"}
+    job = await ok(await client.post(URL, json=request, headers=ws.headers()), 202)
+    await _run(ws, storage, job["id"])
+    book = load_workbook(io.BytesIO(await _content(storage, ws, job["id"], "xlsx")))
+    assert book.active is not None
+    assert list(book.active.values) == [("Number",), (expected["ref"],)]
+
+
 async def test_shipment_export_carries_the_status_tracks(
     client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
 ) -> None:

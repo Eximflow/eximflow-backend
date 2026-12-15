@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import (
@@ -34,6 +34,9 @@ class ExportFilters(StrictModel):
     ] = Field(default_factory=list)
     customer_id: uuid.UUID | None = None
     role: Annotated[str, StringConstraints(max_length=32)] | None = None
+    destination_country: list[CountryCode] = Field(default_factory=list)
+    etd_from: date | None = None
+    etd_to: date | None = None
     country: CountryCode | None = None
     category: Annotated[str, StringConstraints(max_length=16)] | None = None
     is_dg: bool | None = None

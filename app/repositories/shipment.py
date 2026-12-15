@@ -7,7 +7,7 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -87,6 +87,20 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def destination_and_departure(
+    countries: Sequence[str], start: date | None, end: date | None
+) -> list[ColumnElement[bool]]:
+    """Register and workbook share inclusive UTC departure dates."""
+    conditions: list[ColumnElement[bool]] = []
+    if countries:
+        conditions.append(Shipment.destination_country.in_(countries))
+    if start is not None:
+        conditions.append(Shipment.etd >= datetime.combine(start, time.min, UTC))
+    if end is not None:
+        conditions.append(Shipment.etd <= datetime.combine(end, time.max, UTC))
+    return conditions
+
+
 class ShipmentRepository(BaseRepository[Shipment]):
     model = Shipment
 
@@ -114,7 +128,7 @@ class ShipmentRepository(BaseRepository[Shipment]):
         return stmt
 
     def _conditions(self, f: ShipmentFilters) -> builtins.list[ColumnElement[bool]]:
-        conds: builtins.list[ColumnElement[bool]] = []
+        conds = destination_and_departure(f.destination_country, f.etd_from, f.etd_to)
         if f.phase:
             conds.append(Shipment.phase.in_([v.value for v in f.phase]))
         if f.ops:
