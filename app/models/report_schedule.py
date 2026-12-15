@@ -121,3 +121,16 @@ class ReportScheduleRun(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     trigger: Mapped[str] = mapped_column(String(8))
     # The slot a scheduled run was for (#281); null for a person's "Send now".
     scheduled_for: Mapped[datetime | None] = mapped_column(default=None)
+    # --- #891 outside recipients
+    # The run's file as a `REPORT_EXPORT` document, attached by the connected mailbox when the
+    # run goes to outside recipients (ADR 0393 "Outside recipients"); written by the runner.
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "documents.id",
+            ondelete="RESTRICT",
+            name="fk_report_schedule_runs_document_id_documents",
+        ),
+        default=None,
+        index=True,
+    )
+    # --- end #891

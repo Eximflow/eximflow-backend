@@ -195,3 +195,11 @@ REPORT_SCHEDULE_RUN_EMAIL_SUBJECT = "report_schedule_run"
 # --- #893 report schedule alerts
 EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.REPORT_SCHEDULE_PROBLEM})
 # --- end #893
+
+# --- #891 outside recipients
+# Outbox kind for one report schedule run emailed to one outside address through the workspace's
+# connected mailbox, under the schedule's standing approval (ADR 0393, ADR 0076 amendment 3).
+REPORT_SCHEDULE_EXTERNAL_EMAIL_KIND = "report_schedule.external_email"
+# The document type of a run's file sent to outside recipients (attached as a document, ADR 0108).
+REPORT_EXPORT_DOCUMENT_TYPE = "REPORT_EXPORT"
+# --- end #891
