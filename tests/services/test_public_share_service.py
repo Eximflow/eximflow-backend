@@ -22,6 +22,7 @@ from app.api.v1.endpoints.public_shares import (
     redact_token_in_logs,
 )
 from app.clients.ratelimit.fake import MemoryRateLimiter
+from app.core import clock
 from app.core.config import get_settings
 from app.core.copy.public_shares import PUBLIC_SHARES
 from app.core.exceptions import AppError, NotFoundError, PermissionDeniedError
@@ -303,15 +304,19 @@ async def test_rate_limit_per_ip_before_the_token_is_read(
     )
     limiter = MemoryRateLimiter()
     app.dependency_overrides[ratelimits.get_request_rate_limiter] = lambda: limiter
-    for _ in range(ratelimits.PUBLIC_SHARE_REQUESTS_PER_MINUTE):
+    # Keep the burst within a single fixed minute, even on slow CI workers.
+    with clock.frozen_at(NOW):
+        for _ in range(ratelimits.PUBLIC_SHARE_REQUESTS_PER_MINUTE):
+            assert (await client.get(f"{API}/nope")).status_code == 404
+        r = await client.get(f"{API}/nope")
+        assert r.status_code == 429, r.text
+        assert r.headers["retry-after"]
+        assert_private(r)
+        # Downloads count towards the same limit.
+        d = await client.get(f"{API}/nope/documents/{uuid.uuid4()}/download")
+        assert d.status_code == 429
+        clock.advance(timedelta(minutes=1))
         assert (await client.get(f"{API}/nope")).status_code == 404
-    r = await client.get(f"{API}/nope")
-    assert r.status_code == 429, r.text
-    assert r.headers["retry-after"]
-    assert_private(r)
-    # Downloads count towards the same limit.
-    d = await client.get(f"{API}/nope/documents/{uuid.uuid4()}/download")
-    assert d.status_code == 429
 
 
 def test_openapi_contract(app: FastAPI) -> None:
@@ -404,12 +409,14 @@ async def test_rate_limited_body_never_carries_the_secret(
     )
     token = generate().token
     secret = token.split(".", 1)[1]
-    for _ in range(ratelimits.PUBLIC_SHARE_REQUESTS_PER_MINUTE):
-        await client.get(f"{API}/{token}")
-    r = await client.get(f"{API}/{token}")
-    assert r.status_code == 429
-    assert secret not in r.text
-    assert_private(r)
+    # Keep the burst within a single fixed minute, even on slow CI workers.
+    with clock.frozen_at(NOW):
+        for _ in range(ratelimits.PUBLIC_SHARE_REQUESTS_PER_MINUTE):
+            await client.get(f"{API}/{token}")
+        r = await client.get(f"{API}/{token}")
+        assert r.status_code == 429
+        assert secret not in r.text
+        assert_private(r)
 
 
 def test_problem_codes_declared(app: FastAPI) -> None:
