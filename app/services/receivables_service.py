@@ -7,6 +7,7 @@ import builtins
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -84,6 +85,13 @@ _COMMERCIAL_FROM = frozenset(
     }
 )
 _PROFORMA_FROM = frozenset({SalesOrderStatus.PI_ISSUED, SalesOrderStatus.CONFIRMED})
+
+
+@dataclass(frozen=True)
+class InvoiceTotals:
+    money_in_motion: list[CurrencyAmount]
+    overdue: list[CurrencyAmount]
+    ageing: list[BucketTotal]
 
 
 class ReceivablesService:
@@ -674,10 +682,28 @@ class ReceivablesService:
             history[row.customer_id].append(Settled(row.due_date, row.settled_on))
         return {cid: payment_pattern(history.get(cid, [])) for cid in customer_ids}
 
-    async def summary(self) -> PaymentsSummary:
+    async def open_snapshot(
+        self, *, customer_id: uuid.UUID | None, overdue_only: bool, limit: int
+    ) -> tuple[InvoiceTotals, builtins.list[InvoiceRead]]:
+        """Full totals and the earliest open invoices with identical buyer and date filters."""
         today = tenant_today(await self._tenant())
+        filters = InvoiceFilters(
+            customer_id=customer_id,
+            due_to=today - timedelta(days=1) if overdue_only else None,
+        )
+        totals = await self._invoice_totals(today, filters)
+        rows = await self._r.invoices.earliest_open(filters, limit)
+        names = await self._r.invoices.party_names(list({r.customer_id for r in rows}))
+        return totals, [
+            invoice_read(
+                r, customer_name=names.get(r.customer_id), today=today, visible=self._visible
+            )
+            for r in rows
+        ]
+
+    async def _invoice_totals(self, today: date, filters: InvoiceFilters) -> InvoiceTotals:
         visible = self._visible
-        ageing = await self._r.invoices.ageing(today)
+        ageing = await self._r.invoices.ageing(today, filters)
         order = {b.value: n for n, b in enumerate(BUCKET_ORDER)}
         ageing.sort(key=lambda r: (order[r.bucket], r.currency))
 
@@ -699,11 +725,7 @@ class ReceivablesService:
                 for c, (v, n) in sorted(sums.items())
             ]
 
-        unallocated = await self._r.payments.unallocated_totals() if visible else []
-        held = await self._r.advances.held_totals() if visible else []
-        incentives = await self._r.incentives.due_totals()
-        return PaymentsSummary(
-            amounts_visible=visible,
+        return InvoiceTotals(
             money_in_motion=amounts(in_motion),
             overdue=amounts(overdue),
             ageing=[
@@ -716,12 +738,27 @@ class ReceivablesService:
                 )
                 for r in ageing
             ],
+        )
+
+    async def summary(self) -> PaymentsSummary:
+        totals = await self._invoice_totals(tenant_today(await self._tenant()), InvoiceFilters())
+        visible = self._visible
+        unallocated = await self._r.payments.unallocated_totals() if visible else []
+        held = await self._r.advances.held_totals() if visible else []
+        incentives = await self._r.incentives.due_totals()
+        return PaymentsSummary(
+            amounts_visible=visible,
+            money_in_motion=totals.money_in_motion,
+            overdue=totals.overdue,
+            ageing=totals.ageing,
             unallocated_payments=[
                 CurrencyAmount(currency=t.currency, amount=t.amount, count=t.count)
                 for t in unallocated
             ],
             incentives_due=[
-                CurrencyAmount(currency=t.currency, amount=amount(t.amount), count=t.count)
+                CurrencyAmount(
+                    currency=t.currency, amount=t.amount if visible else None, count=t.count
+                )
                 for t in incentives
             ],
             incentives_blocked=await self._r.incentives.blocked_count(),

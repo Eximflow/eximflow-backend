@@ -270,11 +270,23 @@ class InvoiceRepository(BaseRepository[Invoice]):
         stmt = select(row, sub.c.g, sub.c.rn).where(sub.c.rn <= per_group + 1).order_by(sub.c.rn)
         return [(r[0], str(r[1]), int(r[2])) for r in (await self.db.execute(stmt)).all()]
 
-    async def ageing(self, today: date) -> builtins.list[AgeingRow]:
+    async def earliest_open(self, filters: InvoiceFilters, limit: int) -> builtins.list[Invoice]:
+        """Apply scope and due-date order before limiting the records available for citation."""
+        stmt = (
+            select(Invoice)
+            .where(Invoice.status.in_(_OPEN), *self._where(filters))
+            .order_by(Invoice.due_date, Invoice.ref, Invoice.id)
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def ageing(
+        self, today: date, filters: InvoiceFilters = InvoiceFilters()
+    ) -> builtins.list[AgeingRow]:
         col = bucket_expr(today).label("bucket")
         stmt = (
             select(col, Invoice.currency, func.count(), func.sum(Invoice.outstanding_amount))
-            .where(Invoice.status.in_(_OPEN))
+            .where(Invoice.status.in_(_OPEN), *self._where(filters))
             .group_by(col, Invoice.currency)
         )
         rows = (await self.db.execute(stmt)).tuples().all()

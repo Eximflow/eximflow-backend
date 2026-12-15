@@ -8,8 +8,10 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 
 from app.ai.purser.tools import TOOLS_BY_NAME, ToolOutcome
+from app.core import clock
 from app.core.constants import Role
 from app.core.purser_constants import ToolStatus
 from app.services.approval_service import ApprovalSettings
@@ -17,7 +19,8 @@ from app.services.purser.sources import ModuleSources
 from app.services.purser.toolbox import PurserToolbox, ToolContext
 from app.services.purser_service import human_ctx
 from tests.integration.conftest import Workspace, WorkspaceFactory
-from tests.integration.payments.support import receivable
+from tests.integration.payments.support import NOW, receivable
+from tests.integration.payments.test_ageing_reminders import _book
 from tests.integration.purser.conftest import current_user
 from tests.integration.tracking.api_support import booked_shipment, party, quote_body
 
@@ -123,3 +126,44 @@ async def test_incentives_pending_answer_from_payments(ws: Workspace) -> None:
     assert out.status is ToolStatus.OK, out.message
     assert out.data["count"] == 0
     assert out.data["period_from"] == "2026-07-01"
+
+
+async def test_receivable_totals_match_buyer_and_overdue_citations(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with clock.frozen_at(NOW):
+        book = await _book(client, ws)
+        tools = await box(ws)
+        args = {"party_id": book["a"], "overdue_only": True}
+        result = await run(tools, "get_receivables", args)
+        data: dict[str, Any] = dict(result.data)
+        assert [str(r.id) for r in result.records] == [book["late"]["id"]]
+        assert (
+            data["overdue"]
+            == data["outstanding"]
+            == [{"currency": "USD", "amount": "12450.0000", "invoices": 1}]
+        )
+        assert [(b["currency"], b["amount"]) for b in data["ageing"]] == [("USD", "12450.0000")]
+        assert "reminders_waiting" not in data
+
+        # The most overdue invoice may be older than the citation window.
+        monkeypatch.setattr("app.services.purser.sources.MAX_INVOICES", 1)
+        report = await run(
+            tools, "query_metrics", {"metric": "receivables_ageing", "customer_id": book["a"]}
+        )
+        totals: dict[str, Any] = dict(report.data)
+        assert [str(r.id) for r in report.records] == [book["late"]["id"]]
+        assert totals["overdue"] == data["overdue"]
+        assert totals["outstanding"] == [{"currency": "USD", "amount": "13450.0000", "invoices": 2}]
+        assert len(totals["ageing"]) == 2
+        assert "reminders_waiting" not in totals
+
+        missing = await run(tools, "get_receivables", {"party_id": str(uuid.uuid4())})
+        foreign = await run(await box(other_ws), "get_receivables", args)
+        for empty in (missing, foreign):
+            assert empty.status is ToolStatus.OK
+            assert empty.records == ()
+            assert empty.data["ageing"] == empty.data["outstanding"] == empty.data["overdue"] == []
+        all_buyers = await run(tools, "get_receivables", {})
+        assert "reminders_waiting" in all_buyers.data
+        assert [str(r.id) for r in all_buyers.records] == [book["old"]["id"]]
