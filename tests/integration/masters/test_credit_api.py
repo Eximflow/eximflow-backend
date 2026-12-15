@@ -357,3 +357,34 @@ async def test_the_older_party_limit_field_counts_until_limits_are_recorded(
         await client.get(f"{API}/parties/{buyer['id']}/exposure", headers=ws.headers())
     )
     assert [lim["amount"] for lim in exposure["limits"]] == ["100000.0000"]
+
+
+async def test_missing_fx_hold_expires_when_confirmation_recheck_passes(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await _rate(client, ws)
+    buyer, acet = await customer(client, ws), await acetone(client, ws)
+    await _limit(client, ws, buyer, "100000", currency="EUR")
+    so = await sales_order(client, ws, buyer, acet, qty="20000", price="1.4900")
+    url = f"{SO}/{so['id']}"
+    held = await transition(client, ws, url, "confirmed")
+    assert held.status_code == 202
+    assert held.json()["credit_hold"]["reason"] == "fx_rate_missing"
+    await ok(
+        await client.post(
+            f"{API}/fx-rates",
+            json={
+                "base": "EUR",
+                "quote": "INR",
+                "rate": "90.00",
+                "rate_date": clock.now().date().isoformat(),
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    confirmed = await ok(await transition(client, ws, url, "confirmed"))
+    reloaded = await ok(await client.get(url, headers=ws.headers()))
+    for detail in (confirmed, reloaded):
+        assert detail["status"] == "confirmed"
+        assert detail["credit_hold"] is None
