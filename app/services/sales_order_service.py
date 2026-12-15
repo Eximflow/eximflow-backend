@@ -38,6 +38,7 @@ from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder, Sale
 from app.models.sales import SalesOrderLineCancellation, SalesOrderVersion
 from app.repositories.orders import ListFilters
 from app.repositories.party import PartyRepository
+from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
 from app.repositories.records import MemberDirectory
 from app.repositories.sales import DocumentFact, ShipmentLineFact
 from app.rules.requirements import ShipmentFacts as RuleFacts
@@ -90,6 +91,7 @@ from app.services.order_support import (
     today,
 )
 from app.services.rule_pack_service import RulePackService
+from app.services.shipments.requirements import buyer_pack
 from app.validators.units import IncompatibleUnitsError, convert
 
 SUBJECT = "sales_order"
@@ -557,7 +559,7 @@ class SalesOrderService(OrderBase):
             people = await self._salesperson_names([so])
             detail.salesperson_name = people.get(so.salesperson_user_id)
         if self._credit is not None:
-            hold = await self._credit.latest_hold(so.id)
+            hold = await self._credit.latest_hold(so)
             if hold is not None:
                 detail.credit_hold = self._credit.hold_read(hold)
         return detail
@@ -1126,7 +1128,10 @@ class SalesOrderService(OrderBase):
             raise RuntimeError("rule packs are not wired for this service")
         so = await self._require(sales_order_id)
         facts = await self._rule_facts(so, mode)
-        preview = await self._rule_packs.preview(facts)
+        rules = await PartyDocumentRequirementRepository(self._r.sales_orders.db).live_for_party(
+            so.customer_id
+        )
+        preview = await self._rule_packs.preview(facts, buyer=buyer_pack(rules))
         shipments = await self._sales.queries.live_shipment_ids(so.id)
         documents = await self._sales.queries.order_documents(so.id, shipments)
         out: list[OrderRequiredDocument] = []

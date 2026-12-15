@@ -101,7 +101,11 @@ class Column:
     field_class: FieldClass | None = None
     resource: SensitiveResource | None = None
 
+    permission: Permission | None = None
+
     def visible_to(self, policy: AccessPolicy) -> bool:
+        if self.permission is not None and self.permission not in policy.permissions:
+            return False
         if self.field_class is None or self.resource is None:
             return True
         return field_visible(policy, self.field_class, self.resource)
@@ -238,10 +242,40 @@ register(
                 "etd",
                 "eta",
                 "risk_level",
-                optional=("id", "incoterm_place", "value_amount", "value_currency", "created_at"),
+                optional=("id", "incoterm_place", "created_at"),
+            ),
+            Column("route", lambda r: f"{r.row.pol or '—'} → {r.row.pod or '—'}", False),
+            Column("risk", _attr("risk_level"), False),
+            Column("owner", lambda r: r.extra.get("owner_name"), False),
+            Column(
+                "value_amount", _attr("value_amount"), False, permission=Permission.FINANCE_READ
+            ),
+            Column(
+                "value_currency", _attr("value_currency"), False, permission=Permission.FINANCE_READ
+            ),
+            Column(
+                "value",
+                lambda r: (
+                    None
+                    if r.row.value_amount is None
+                    else f"{r.row.value_currency} {r.row.value_amount:f}"
+                ),
+                False,
+                permission=Permission.FINANCE_READ,
             ),
         ),
-        frozenset({"q", "customer_id", "trade_direction", "created_from", "created_to"}),
+        frozenset(
+            {
+                "q",
+                "customer_id",
+                "trade_direction",
+                "destination_country",
+                "etd_from",
+                "etd_to",
+                "created_from",
+                "created_to",
+            }
+        ),
     )
 )
 register(
@@ -405,6 +439,9 @@ def _query(filters: dict[str, Any]) -> ExportQuery:
         customer_id=f.customer_id,
         role=f.role,
         country=f.country,
+        destination_country=tuple(f.destination_country),
+        etd_from=f.etd_from,
+        etd_to=f.etd_to,
         category=f.category,
         is_dg=f.is_dg,
         trade_direction=f.trade_direction,
@@ -428,7 +465,8 @@ def _read(row: ExportJob, **extra: Any) -> ExportRead:
 def _hidden_columns(job: ExportJob, policy: AccessPolicy) -> builtins.list[str]:
     """Columns of a report export the caller's field policy may not see (ADR 0145)."""
     if job.report is None:
-        return []
+        spec = REGISTRY[ExportResource(job.resource)]
+        return [c.key for c in spec.columns if c.key in job.columns and not c.visible_to(policy)]
     report = CATALOGUE[ReportKey(job.report)]
     vis = report_visibility(policy, report)
     return [

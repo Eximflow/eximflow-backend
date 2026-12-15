@@ -11,7 +11,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import Select, func, or_, select
@@ -23,19 +23,23 @@ from app.core.tenancy import TenantContext
 from app.db.after_commit import after_commit
 from app.db.session import SessionMaker, tenant_session
 from app.models.export import ExportJob
+from app.models.membership import Membership
 from app.models.orders import Quotation, SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice
 from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.shipment import Shipment
+from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.platform_access import CustomRoleRepository
+from app.repositories.product import ProductRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.reports import ReportRepository
+from app.repositories.shipment import destination_and_departure
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,9 @@ class ExportQuery:
     customer_id: uuid.UUID | None = None
     role: str | None = None
     country: str | None = None
+    destination_country: tuple[str, ...] = ()
+    etd_from: date | None = None
+    etd_to: date | None = None
     category: str | None = None
     is_dg: bool | None = None
     trade_direction: str | None = None
@@ -88,24 +95,26 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
                 )
             return _created(stmt, Party, f).order_by(Party.legal_name, Party.id)
         case ExportResource.PRODUCTS:
-            stmt = select(Product).where(Product.archived_at.is_(None))
-            if f.category:
-                stmt = stmt.where(Product.category == f.category)
-            if f.is_dg is not None:
-                stmt = stmt.where(Product.is_dg.is_(f.is_dg))
-            if f.q:
-                stmt = stmt.where(
-                    or_(
-                        Product.name.ilike(_like(f.q), escape="\\"),
-                        Product.sku.ilike(_like(f.q), escape="\\"),
-                    )
+            stmt = select(Product).where(
+                *ProductRepository.filters(
+                    category=f.category, is_dg=f.is_dg, q=f.q, include_archived=False
                 )
+            )
             return _created(stmt, Product, f).order_by(Product.name, Product.id)
         case ExportResource.SHIPMENTS:
             stmt = (
-                select(Shipment, _Customer.legal_name)
+                select(Shipment, _Customer.legal_name, User.full_name)
+                .outerjoin(
+                    Membership,
+                    (Membership.tenant_id == Shipment.tenant_id)
+                    & (Membership.user_id == Shipment.owner_user_id),
+                )
+                .outerjoin(User, User.id == Membership.user_id)
                 .join(_Customer, _Customer.id == Shipment.customer_id)
-                .where(Shipment.archived_at.is_(None))
+                .where(
+                    Shipment.archived_at.is_(None),
+                    *destination_and_departure(f.destination_country, f.etd_from, f.etd_to),
+                )
             )
             if f.customer_id:
                 stmt = stmt.where(Shipment.customer_id == f.customer_id)
@@ -212,7 +221,11 @@ class ExportRepository(BaseRepository[ExportJob]):
         async for partition in result.partitions(batch):
             out: list[ExportRecord] = []
             for row in partition:
-                if len(row) == 1:
+                if resource == ExportResource.SHIPMENTS:
+                    out.append(
+                        ExportRecord(row[0], {"customer_name": row[1], "owner_name": row[2]})
+                    )
+                elif len(row) == 1:
                     out.append(ExportRecord(row[0]))
                 else:
                     out.append(ExportRecord(row[0], {"customer_name": row[1]}))

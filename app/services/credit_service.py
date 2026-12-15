@@ -598,8 +598,17 @@ class CreditService:
 
     # ================================================================ reads
 
-    async def latest_hold(self, sales_order_id: uuid.UUID) -> SalesOrderCreditHold | None:
-        return await self._holds.latest(sales_order_id)
+    async def latest_hold(self, so: SalesOrder) -> SalesOrderCreditHold | None:
+        hold = await self._holds.latest(so.id)
+        # Retain the historical request without treating it as a human decision.
+        # Once the order leaves the confirmation flow no approval can be pending.
+        if (
+            hold is not None
+            and hold.status == CreditHoldStatus.PENDING.value
+            and so.status not in CONFIRMABLE
+        ):
+            return None
+        return hold
 
     def hold_read(self, hold: SalesOrderCreditHold) -> CreditHoldRead:
         visible = self.amounts_visible

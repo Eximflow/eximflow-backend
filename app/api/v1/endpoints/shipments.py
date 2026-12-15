@@ -8,7 +8,7 @@ check it when sent (ADR 0021). `POST /shipments` accepts an `Idempotency-Key`.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
@@ -34,6 +34,7 @@ from app.core.shipment_constants import (
     ShipmentPhase,
     Track,
 )
+from app.schemas.common import CountryCode
 from app.schemas.shipment import (
     BookingCancel,
     BookingConfirm,
@@ -96,6 +97,9 @@ def _optional_version(if_match: str | None) -> int | None:
 )
 async def list_shipments(
     service: Service,
+    destination_country: Annotated[list[CountryCode] | None, Query()] = None,
+    etd_from: date | None = None,
+    etd_to: date | None = None,
     phase: Annotated[list[ShipmentPhase] | None, Query()] = None,
     ops: Annotated[list[OpsState] | None, Query()] = None,
     documents: Annotated[list[DocumentsState] | None, Query()] = None,
@@ -112,6 +116,9 @@ async def list_shipments(
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> ShipmentList:
     filters = ShipmentFilters(
+        destination_country=destination_country or [],
+        etd_from=etd_from,
+        etd_to=etd_to,
         phase=phase or [],
         ops=ops or [],
         documents=documents or [],

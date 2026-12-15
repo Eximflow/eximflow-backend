@@ -1188,6 +1188,9 @@ class ShipmentTimeline(BaseModel):
 class ShipmentFilters(BaseModel):
     """Parsed list filters (query string)."""
 
+    destination_country: list[CountryCode] = Field(default_factory=list)
+    etd_from: date | None = None
+    etd_to: date | None = None
     phase: list[ShipmentPhase] = Field(default_factory=list)
     ops: list[OpsState] = Field(default_factory=list)
     documents: list[DocumentsState] = Field(default_factory=list)

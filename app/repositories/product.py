@@ -67,12 +67,12 @@ class ProductRepository(BaseRepository[Product]):
         elif origin_country:
             clauses.append(Product.origin_country == origin_country)
         if q:
-            pattern = f"%{q.strip()}%"
+            term = q.strip()
             clauses.append(
                 or_(
-                    Product.name.ilike(pattern),
-                    Product.sku.ilike(pattern),
-                    Product.hs_code.startswith(q.strip()),
+                    Product.name.icontains(term, autoescape=True),
+                    Product.sku.icontains(term, autoescape=True),
+                    Product.hs_code.startswith(term, autoescape=True),
                     func.similarity(Product.name, q) > 0.3,
                 )
             )
