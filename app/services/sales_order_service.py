@@ -559,7 +559,7 @@ class SalesOrderService(OrderBase):
             people = await self._salesperson_names([so])
             detail.salesperson_name = people.get(so.salesperson_user_id)
         if self._credit is not None:
-            hold = await self._credit.latest_hold(so.id)
+            hold = await self._credit.latest_hold(so)
             if hold is not None:
                 detail.credit_hold = self._credit.hold_read(hold)
         return detail
