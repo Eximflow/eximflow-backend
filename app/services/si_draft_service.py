@@ -39,6 +39,7 @@ from app.schemas.si_draft import (
 )
 from app.services.compose.context import MasterSnapshot, SiParticularsSnap
 from app.services.compose.loader import SnapshotLoader
+from app.validators.units import convert
 
 SUBJECT = "shipment"
 T = copy.SI_DRAFT
@@ -313,13 +314,12 @@ class SiDraftService:
     async def _master(self, shipment: Shipment) -> tuple[MasterSnapshot, str | None]:
         """The shipment as the SI document would print it from master data (the compose loader's
         own party, route and booking building), and the packing list's shipping marks."""
-        # COO, not SI: the loader's SI path requires a booking, and the screen must open before
-        # one exists. Any COO-specific loading added later changes what SHP-13 shows.
+        # PL shares the SI container summaries and also works before a booking exists.
         loaded = await SnapshotLoader(self._r, self._ctx.tenant_id).shipment(
-            shipment, ComposeDocType.COO, ()
+            shipment, ComposeDocType.PL, ()
         )
-        packing_list = await self._r.shipments.packing_lists.for_shipment(shipment.id)
-        return loaded.master, packing_list.shipping_marks if packing_list else None
+        packing = loaded.master.packing
+        return loaded.master, packing.shipping_marks if packing else None
 
     async def _read(
         self,
@@ -370,9 +370,16 @@ class SiDraftService:
                         size_type=c.size_type,
                         seal_numbers=list(c.seals),
                         packages=c.packages_count,
-                        gross_weight=c.gross_weight,
+                        # The read model uses a single unit for both cargo and VGM.
+                        gross_weight=(
+                            convert(c.gross_weight, c.content_weight_unit, c.weight_unit)
+                            if c.gross_weight is not None
+                            and c.content_weight_unit
+                            and c.weight_unit
+                            else c.gross_weight
+                        ),
                         vgm_weight=c.vgm_weight,
-                        weight_unit=c.weight_unit,
+                        weight_unit=c.weight_unit or c.content_weight_unit,
                     )
                     for row, c in zip(containers, snapshot.containers, strict=True)
                 ],

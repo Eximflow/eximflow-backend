@@ -528,15 +528,17 @@ async def test_ac6_rate_limit(
     ship = await a_shipment(client, ws)
     link = await a_link(client, ws, ship)
     limit = ratelimits.PUBLIC_SHARE_REQUESTS_PER_MINUTE
-    # Misses count too: guessing looks like them.
-    for i in range(limit):
-        target = link["token"] if i % 2 else "garbage"
-        assert (await client.get(f"{PUBLIC}/{target}")).status_code in (200, 404)
-    r = await client.get(f"{PUBLIC}/{link['token']}")
-    assert r.status_code == 429, r.text
-    assert link["token"].split(".", 1)[1] not in r.text
-    assert int(r.headers["Retry-After"]) >= 1
-    assert_private(r)
+    # Keep requests in one fixed window even if the runner crosses a minute boundary.
+    with clock.frozen_at(clock.now()):
+        # Misses count too: guessing looks like them.
+        for i in range(limit):
+            target = link["token"] if i % 2 else "garbage"
+            assert (await client.get(f"{PUBLIC}/{target}")).status_code in (200, 404)
+        r = await client.get(f"{PUBLIC}/{link['token']}")
+        assert r.status_code == 429, r.text
+        assert link["token"].split(".", 1)[1] not in r.text
+        assert int(r.headers["Retry-After"]) >= 1
+        assert_private(r)
     # The refused view wasn't counted.
     assert (await views(ws, link["id"]))[0] == limit // 2
     # Another address is not throttled.

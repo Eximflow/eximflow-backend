@@ -511,7 +511,9 @@ async def test_record_by_hand_validation(
         "drawdown_shipment_invalid"
     )
     # The line of another shipment, or none at all.
-    other = await shipped(client, ws, so, customer)
+    # The first shipment already allocated the entire order line.
+    other_customer, other_so, _ = await drawn_order(client, ws)
+    other = await shipped(client, ws, other_so, other_customer)
     other_lines = ok(
         await client.get(f"/api/v1/shipments/{other['id']}/lines", headers=ws.headers())
     )

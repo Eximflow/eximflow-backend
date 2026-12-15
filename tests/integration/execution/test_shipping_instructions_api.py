@@ -115,3 +115,36 @@ async def test_regenerate_si_if_forwarder_changes_before_dispatch(
     sent = await call(client, ws, "POST", url, {"confirm_first_contact": True}, code=201)
     assert sent["party_id"] == forwarder
     assert [a["document_id"] for a in sent["attachments"]] == [new["document_id"]]
+
+
+async def test_si_container_gross_from_assigned_packages(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    from tests.integration.execution.conftest import container, stuff
+    from tests.integration.execution.test_packing_list_api import NUM_A, rows
+
+    w = await booked(client, ws)
+    sid, line = w["id"], w["line"]["id"]
+    box = await container(client, ws, sid, NUM_A, seal_numbers=["QA-SEAL-04"])
+    await stuff(client, ws, sid, box["id"], line, 800)
+    await call(
+        client,
+        ws,
+        "PUT",
+        f"{URL}/{sid}/packing-list",
+        {"packages": rows(line, box["id"], box["id"])},
+    )
+    await call(client, ws, "POST", f"{URL}/{sid}/packing-list/finalize")
+    si = await call(client, ws, "POST", GEN, {"type": "SI", "shipment_id": sid}, code=201)
+    url = f"/api/v1/generated-documents/{si['id']}/html"
+    html = await client.get(url, headers=ws.headers())
+    assert html.status_code == 200
+    assert "QA-SEAL-04" in html.text
+    summary = html.text.split("QA-SEAL-04")[-1].split("</tr>")[0]
+    for cell in ("800", "20400", "KGM"):
+        assert f">{cell}<" in summary
+    assert html.text == (await client.get(url, headers=ws.headers())).text
+    draft = await client.get(f"{URL}/{sid}/shipping-instructions", headers=ws.headers())
+    assert draft.status_code == 200
+    [container_row] = draft.json()["containers"]
+    assert (container_row["gross_weight"], container_row["weight_unit"]) == ("20400.0000", "KGM")

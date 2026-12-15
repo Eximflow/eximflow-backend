@@ -117,6 +117,10 @@ def test_catalogue_entry() -> None:
     ]
     assert {g.key for g in report.groups} == {d.value for d in SalesDimension}
     filters = {f.key: f for f in report.filters}
+    search = filters.pop("q")
+    assert search.type is FilterType.TEXT
+    assert search.columns == ("dimension",)
+    assert not search.parameter
     assert set(filters) == {
         "period",
         "compare",
