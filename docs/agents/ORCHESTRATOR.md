@@ -1,6 +1,32 @@
 # Orchestrator runbook (and current state)
 
-For the lead Claude session that dispatches ticket agents, reviews, and merges. Read with `TICKET_STANDARD.md` (how tickets are written and verified) and `docs/AGENT_BRIEF.md` (what build agents follow). **Read `docs/agents/LESSONS.md` first** (problems already hit and solved; add an entry whenever you get stuck and solve something). The plan's entry point is the index issue **kushalninjatech/eximflow-backend#351**; the board is https://github.com/users/kushalninjatech/projects/1.
+For the lead Claude session that dispatches ticket agents, reviews, and merges. Read with `TICKET_STANDARD.md` (how tickets are written and verified) and `docs/AGENT_BRIEF.md` (what build agents follow). **Read `docs/agents/LESSONS.md` first** (problems already hit and solved; add an entry whenever you get stuck and solve something). Tickets live in **Toka** (§0), not on GitHub. The plan's entry point is the index ticket **BE#351** (find its EF number with `toka view BE#351`).
+
+## 0. Tickets live in Toka (since 2026-12-15)
+
+All 1,022 GitHub issues of the three repos (backend, frontend, landing) were imported into one Toka project, **EximFlow**, at https://toka.magicagents.online (identifiers `EF-1` … `EF-1022`, then new ones). **GitHub issues are frozen history: nobody reads or writes them any more.** Pull requests, branches and CI stay on GitHub.
+
+Use the `toka` command for every ticket read and write (never `gh issue`). Install and sign in once per machine:
+
+```
+install -m 755 scripts/agents/toka.py ~/.local/bin/toka     # needs ~/.local/bin on PATH
+cp docs/agents/toka_map.json ~/.config/toka/map.json         # lets toka resolve old BE#123 / FE#54
+toka login                                                   # opens the browser; token in ~/.config/toka/token.json
+```
+
+| Task | Command |
+|---|---|
+| Read a ticket (add `--comments` for the thread) | `toka view EF-123 --comments` (the old `BE#123` / `FE#54` also work) |
+| Pick work: Ready column, epics excluded, highest priority first | `toka ready --limit 30` |
+| Start / finish / block | `toka move EF-123 "In progress"` / `"PR open"` / `Done` / `Blocked` / `"Needs spec"` |
+| Comment (amendments, stop reasons, merge notes) | `toka comment EF-123 "text"` or `toka comment EF-123 - < file.md` |
+| Labels | `toka label EF-123 --add risk:high --remove model:sonnet` |
+| Create | `toka new --title "…" --body-file spec.md --column "Needs spec" --labels model:sonnet,area:backend --parent EF-45` |
+| Search | `toka find "text"` |
+
+**Mapping from the GitHub labels.** The board columns replace the `status:*` labels: `status:agent-ready` → **Ready**, `status:in-progress` → **In progress**, `status:pr-open` → **PR open**, `status:blocked` and `status:needs-owner` → **Blocked**, `status:needs-spec` → **Needs spec**; closed as completed → **Done**; closed otherwise → **Canceled**. The other labels (`model:*`, `risk:*`, `size:*`, `wave:*`, `area:*`, `epic:E##`, `type:*`, `country:*`) are unchanged on the ticket, plus `repo:backend|frontend|landing` to say which repo a ticket belongs to. Sub-issues are child tickets (`parent`). Milestones V1–V1.5 are Toka milestones. Every imported description starts with a link back to its GitHub issue.
+
+Sections below were written for GitHub issues: read "label `status:X`" as "column X", "`gh issue edit/comment/close`" as `toka label/comment/move`, and `#<n>` of an old ticket as `BE#<n>`. New tickets: branch `t/ef<number>-<slug>`, worktree `t-ef<number>`, PR body line `Ticket: EF-<number>`.
 
 ## 1. Paths
 
@@ -17,14 +43,14 @@ GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over 
 
 ## 2. The loop (per ticket)
 
-1. **Pick** from `label:status:agent-ready -label:status:blocked -label:type:epic`, highest priority first (see §6). Check *Owns* doesn't overlap a ticket in progress.
-2. **Prepare:** `git -C <repo> worktree add -q -b t/<n>-<slug> <wt path> origin/dev`; `gh issue edit <n> --add-label status:in-progress --remove-label status:agent-ready`.
+1. **Pick** from `toka ready` (Ready column, epics excluded), highest priority first (see §6). Check *Owns* doesn't overlap a ticket in progress.
+2. **Prepare:** `git -C <repo> worktree add -q -b t/<n>-<slug> <wt path> origin/dev`; `toka move EF-<n> "In progress"`.
 3. **Dispatch** a fresh agent (not a fork) with the template in §4. Model: the ticket's `model:` label (`model:haiku`, `model:sonnet`, `model:opus`); `risk:high` always means Opus. Never dispatch a `type:epic` issue: epics are never built, so their `model:` label is always `model:haiku`. **Always pass the model explicitly** (Agent tool `model`, workflow `agent({model})`): an omitted model falls back to the session model (Opus), which is how most Sonnet tickets ran on Opus before 2026-12-05. `batch-wave.workflow.js` resolves the model from the labels, skips tickets with no `model:` label, and caps a wave at 6 tickets.
 4. **On report:** rerun yourself in the worktree: `make lint`, `uv run mypy`, `uv run lint-imports`, `uv run pytest -q -p no:cacheprovider tests/scripts <the ticket's hermetic tests>`, and the ticket's Docker tests through `scripts/agents/cloud-gate.sh` (never locally). Frontend: `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e specs>"` (Playwright runs there, not on the Mac).
 5. **Review:** blind Opus review (template §5) for every `M`, every `risk:high`, and every Sonnet-built ticket except small mechanical ones; docs-only: orchestrator mechanical checks (paths exist, fields covered, `tests/scripts`).
 6. **Fix round:** `SendMessage` to the *same* agent with the numbered defects (it keeps its context). Repeat 4–5 only for what changed.
 7. **Merge:** `git fetch && git rebase origin/dev` in the worktree; resolve adjacent-append conflicts by keeping both blocks; re-chain migrations if two heads (`make heads-fix`, or the `alembic-heads` bot does it on open PRs after a dev push; §3i); `make api-coverage` refreshes row statuses (commit no totals and no `VERIFY.md`, #797); add an `API_PLAN.md` row for any new route with `x-screens` (else `tests/scripts/test_api_coverage.py` fails); push; open PR (body: what changed, AC evidence, review outcome, verification); **merge when GitHub CI's `check` is green** (on a PR: lint, types, boundaries, api-coverage, audit, secrets and the *affected* tests; the full suite runs on the push to `dev`; see §3i); then refresh `dev-contract` if the API changed.
-8. **Unblock:** relabel tickets whose blockers merged (`status:blocked` → `status:agent-ready`) with a comment.
+8. **Unblock:** move tickets whose blockers merged from Blocked to Ready (`toka move EF-<n> Ready`) with a comment.
 
 Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_REQUIRE_DOCKER=1 make check`, ~50 min) unless CI already covers it.
 
@@ -39,10 +65,10 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 ## 3b. Policies learned (batch 2, 2026-12-03)
 
 - **CI is now a real full-suite gate** (#369): 12 test shards (by test file, `PYTEST_SHARD_*` in `tests/conftest.py`) + `static` + aggregate `check`; ~15 min wall-clock. Before #369, `check` timed out at 20 min on every PR (batch 1 merged without a full CI run; the local gate later confirmed dev green). CI also runs on pushes to `dev`/`stage` (#375). Repo is public: hosted runners are free, but the account runs ~20 jobs at once (one PR = 17 jobs).
-- **Run waves through the workflow** `scripts/agents/batch-wave.workflow.js` (build fresh per ticket → independent checker → blind Opus review → one fix round → re-check). Pass tickets as `args.tickets` (`n, repo, wt, branch, model, review, risks, extra`). Resuming a stopped ticket = same script with `extra` "RESUMING: read the latest issue comment".
+- **Run waves through the workflow** `scripts/agents/batch-wave.workflow.js` (build fresh per ticket → independent checker → blind Opus review → one fix round → re-check). Pass tickets as `args.tickets` (`ref` (EF-123), `n, repo, wt, branch, model, review, risks, extra`). Resuming a stopped ticket = same script with `extra` "RESUMING: read the latest issue comment".
 - **Migration tickets merge as a train**: stack the reviewed, unpushed branches (each = previous + own commits, migrations re-chained in order) with a fresh Opus "train builder" agent; open all PRs; let only the tail PR's CI run (cancel the others: the tail = dev + whole train); merge in order. Before each merge: `scripts/agents/train_step.sh <wt> <branch>` (merges dev in, resolves prefix-type append conflicts with `train_resolve.py`, refreshes API_PLAN row statuses (no totals or VERIFY.md since #797), lint, single head (`scripts/ci/alembic_heads.py --check`), tests/scripts, pushes). Don't touch a branch another agent is stacking on: use a temp worktree and `git push origin HEAD:<branch>`.
 - **Never force-push** (blocked). Rebase only branches that were never pushed; afterwards use GitHub update-branch or merge `dev` in.
-- **Issues don't auto-close** (PRs merge into `dev`, not the default branch): close each ticket with a comment after merge.
+- **Tickets don't auto-close** (PRs merge into `dev`, and Toka has no PR link): after each merge `toka comment EF-<n> "merged in PR #<pr>"` then `toka move EF-<n> Done`.
 - **New English keys need ar/fr/es** (locale parity tests): the frontend checker runs the whole `pnpm vitest run`, not only the ticket's paths.
 - **Frontend e2e already fails on `main`** (`/payments/ageing` at 1024, overflow at 390 px, touch targets): pre-existing; merge on a green `check` until the follow-up fixes it.
 - **Typed-client regeneration** needs label/mock updates when the backend adds enum values, and bumps the operation-count pin in `tests/unit/api/ops.test.ts`.
@@ -139,14 +165,14 @@ Details are in `docs/agents/LESSONS.md`.
 ## 4. Dispatch prompt template (build agent)
 
 ```
-You are a senior <backend|frontend> engineer on EximFlow. Implement GitHub issue kushalninjatech/<repo>#<n> exactly as written.
-1. Read the ticket and its comments: `gh issue view <n> -R kushalninjatech/<repo> --comments`.
+You are a senior <backend|frontend> engineer on EximFlow. Implement ticket <EF-n> exactly as written. Tickets live in Toka: use the `toka` command for every ticket read and write, never `gh issue`.
+1. Read the ticket and its comments: `toka view <EF-n> --comments`.
 2. Read docs/AGENT_BRIEF.md and the docs/lessons/ files matching the ticket (index docs/lessons/README.md) in your worktree. The ticket wins where they differ.
 3. Worktree: <path>, already on branch <branch> from dev. Work only there. Run `uv sync` / `pnpm install --frozen-lockfile --prefer-offline` first.
 4. Migrations: keep the reserved revision id; down_revision = current head (`uv run alembic heads`).
 5. Commit, then run the gate on GitHub's runners: backend `scripts/agents/cloud-gate.sh <the ticket's test paths/-k>`, frontend `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e specs>"`. Never Docker tests or Playwright on this Mac; never the full suite (CI runs it). Fix and rerun until PASSED.
 6. Commit on your branch (message ends with the Co-Authored-By line). Do not push your ticket branch, merge or rebase (cloud-gate.sh pushes only a temporary `gate/*` branch and deletes it).
-7. Final message = the PR description (.github/pull_request_template.md) with branch, final sha, and the tail of every verification command. If you stop on a stop condition, put the issue comment text in your final message.
+7. Final message = the PR description (.github/pull_request_template.md) with branch, final sha, and the tail of every verification command. If you stop on a stop condition, put the ticket comment text in your final message.
 Keep going until every AC is proven by a passing test you ran.
 ```
 
@@ -159,7 +185,7 @@ Build agents can run in Claude Code cloud VMs (Ubuntu, 4 vCPU, 16 GB, Docker) in
 **Dispatch** (from the ticket worktree, after pushing the branch; `--cloud` needs a TTY, hence `script`):
 ```
 git -C <repo> worktree add -q <wt> -b t/<n>-<slug> origin/dev && git -C <wt> push -q -u origin t/<n>-<slug>
-gh issue edit <n> -R kushalninjatech/<repo> --add-label status:in-progress --remove-label status:agent-ready
+toka move EF-<n> "In progress"
 cd <wt> && script -q /tmp/launch-<n>.log claude --model sonnet --cloud "$(cat prompt-<n>.md)" </dev/null >/dev/null 2>&1
 grep -ao 'session_[A-Za-z0-9]*' /tmp/launch-<n>.log | head -1        # the session id
 ```
@@ -169,7 +195,7 @@ cd <wt> && script -q /tmp/f-<n>.log claude -p "$(cat fix-<n>.md)" --cloud <sessi
 ```
 `--model` must be passed (the session runs the model you launch with; the pilot's ran `claude-sonnet-5-5`).
 
-**Prompt = §4 template with these changes:** read the ticket with `gh api repos/kushalninjatech/<repo>/issues/<n> --jq .body` (and `/comments`); ignore Mac paths in the ticket (work in the VM checkout, `git checkout t/<n>-<slug>`); backend: start Docker first if `docker info` fails (`nohup dockerd >/tmp/dockerd.log 2>&1 &`), run the ticket's Docker tests in the VM with `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest …` as the feedback loop, then `scripts/agents/cloud-gate.sh …`; frontend: Playwright in the VM only with a temporary, uncommitted config extending `playwright.config.ts` with `launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] }` (the Playwright browser download is blocked), the gate is the real check; **push the ticket branch** (`git push origin t/<n>-<slug>`, never others); if `git push`/`gh api` says "GitHub access to this repository is not enabled", call `add_repo` with `access: "push"`; the final message holds the PR description, final sha, gate URL. The orchestrator opens the PR from the Mac (GraphQL is blocked in the VM).
+**Prompt = §4 template with these changes:** the VM has no Toka login, so paste the output of `toka view EF-<n> --comments` into the prompt file (do not give the VM a Toka token); ignore Mac paths in the ticket (work in the VM checkout, `git checkout t/<n>-<slug>`); backend: start Docker first if `docker info` fails (`nohup dockerd >/tmp/dockerd.log 2>&1 &`), run the ticket's Docker tests in the VM with `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest …` as the feedback loop, then `scripts/agents/cloud-gate.sh …`; frontend: Playwright in the VM only with a temporary, uncommitted config extending `playwright.config.ts` with `launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] }` (the Playwright browser download is blocked), the gate is the real check; **push the ticket branch** (`git push origin t/<n>-<slug>`, never others); if `git push`/`gh api` says "GitHub access to this repository is not enabled", call `add_repo` with `access: "push"`; the final message holds the PR description, final sha, gate URL. The orchestrator opens the PR from the Mac (GraphQL is blocked in the VM).
 
 **Monitor without reading transcripts:** watch the branch and the gate refs from the Mac (`git ls-remote origin refs/heads/t/<n>-*`, `gh api repos/<repo>/git/matching-refs/heads/gate/t-<n>`, then `gh run view <id>`). A stop pushes nothing, so also read the session's end once per check (`RemoteTrigger get_run_log` with the session id: newest 200 events, 20–40K tokens, so not more than every 15 min; the last `result:` line is the final message).
 
@@ -180,7 +206,7 @@ cd <wt> && script -q /tmp/f-<n>.log claude -p "$(cat fix-<n>.md)" --cloud <sessi
 ## 5. Review prompt template (blind, Opus)
 
 ```
-You are a senior reviewer. Review one implementation of kushalninjatech/<repo>#<n>. Read the ticket and comments (`gh issue view ...`). Standard: TICKET_STANDARD §8, AGENT_BRIEF and the matching docs/lessons/ files.
+You are a senior reviewer. Review one implementation of ticket <EF-n>. Read the ticket and comments (`toka view <EF-n> --comments`). Standard: TICKET_STANDARD §8, AGENT_BRIEF and the matching docs/lessons/ files.
 Code: worktree <path>; diff `git -C <path> diff origin/dev...HEAD`. Static checks/tests already pass. Read-only; hermetic tests allowed.
 Look for real defects: <ticket-specific risks>. Output (< 450 words): scores 1–5 (correctness, tests, scope, conventions), defects with file:line and severity (blocker/should-fix/nit), verdict.
 ```
