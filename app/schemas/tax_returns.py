@@ -8,7 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.packs.tax_returns import TaxReturnField
 
@@ -29,6 +29,14 @@ class TaxReturnUploadRead(BaseModel):
     line_count: int
     created_at: datetime
     created_by: uuid.UUID | None
+
+
+# --- #882 offline-tool workbook: what the upload noticed but didn't refuse
+class TaxReturnUploadResult(TaxReturnUploadRead):
+    """The upload's answer: the upload, and warnings about the file (for a workbook, a column
+    that isn't read). Warnings aren't stored; a list of uploads doesn't carry them."""
+
+    warnings: list[str] = Field(default_factory=list)
 
 
 class TaxReturnLineRead(BaseModel):

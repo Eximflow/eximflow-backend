@@ -8,7 +8,20 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    Text,
+    and_,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import InstrumentedAttribute
@@ -92,6 +105,40 @@ class OutboxRepository(BaseRepository[OutboxItem]):
             .returning(OutboxItem.id)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def mask_recipient(
+        self, *, subject_type: str, subject_id: uuid.UUID, kind: str, mask: str
+    ) -> int:
+        """Erasure (#1092): replace `payload.to` with `mask` on every item of the subject, and
+        cancel those still pending (nothing may go to a number that is being erased). Items
+        already masked are left alone. Returns the number of items changed."""
+        recipient = OutboxItem.payload["to"].astext
+        stmt = (
+            update(OutboxItem)
+            .where(
+                OutboxItem.subject_type == subject_type,
+                OutboxItem.subject_id == subject_id,
+                OutboxItem.kind == kind,
+                OutboxItem.payload.has_key("to"),
+                recipient.is_distinct_from(mask),
+            )
+            .values(
+                payload=func.jsonb_set(
+                    OutboxItem.payload,
+                    text("'{to}'::text[]"),
+                    func.to_jsonb(cast(mask, Text)),
+                ),
+                status=case(
+                    (
+                        OutboxItem.status == OutboxStatus.PENDING.value,
+                        OutboxStatus.CANCELLED.value,
+                    ),
+                    else_=OutboxItem.status,
+                ),
+            )
+            .returning(OutboxItem.id)
+        )
+        return len((await self.db.execute(stmt)).all())
 
     async def tenants_with_due(self, *, now: datetime, max_tenants: int) -> list[uuid.UUID]:
         rows = await self.db.execute(
@@ -245,6 +292,35 @@ class TimerRepository(BaseRepository[Timer]):
                 dedupe_key=dedupe_key,
             )
         )
+
+    async def mask_item_recipient(
+        self, *, kind: str, subject_type: str, subject_id: uuid.UUID, mask: str
+    ) -> int:
+        """Erasure (#1092): timers of `kind` that hold a held message (`payload.item.to`) get
+        the masked number, and the pending ones are cancelled so the message is never queued."""
+        stmt = (
+            update(Timer)
+            .where(
+                Timer.kind == kind,
+                Timer.subject_type == subject_type,
+                Timer.subject_id == subject_id,
+                Timer.payload["item"].has_key("to"),
+                Timer.payload["item"]["to"].astext.is_distinct_from(mask),
+            )
+            .values(
+                payload=func.jsonb_set(
+                    Timer.payload,
+                    text("'{item,to}'::text[]"),
+                    func.to_jsonb(cast(mask, Text)),
+                ),
+                status=case(
+                    (Timer.status == TimerStatus.PENDING.value, TimerStatus.CANCELLED.value),
+                    else_=Timer.status,
+                ),
+            )
+            .returning(Timer.id)
+        )
+        return len((await self.db.execute(stmt)).all())
 
     async def cancel_for_subject(self, subject_type: str, subject_id: uuid.UUID) -> int:
         stmt = (

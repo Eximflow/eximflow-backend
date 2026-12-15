@@ -14,7 +14,7 @@ Pure data and functions: this module imports only `app.core` and `app.packs`' fa
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -61,6 +61,8 @@ class TaxReturnExportLine:
 class TaxReturnParsed:
     header: TaxReturnHeader
     lines: tuple[TaxReturnExportLine, ...]
+    # --- #882 what the parser noticed but didn't refuse (an unknown column), pack copy
+    warnings: tuple[str, ...] = ()
 
 
 class TaxReturnField(StrEnum):
@@ -82,6 +84,15 @@ class TaxReturnFieldHint:
 
 type TaxReturnParse = Callable[[bytes], TaxReturnParsed]
 
+# --- #882 offline-tool workbook
+# The rows of the named worksheet as cell texts (None = blank), top to bottom, and the header the
+# person chose on upload (the workbook carries neither the filer's tax id nor the period).
+type TaxReturnWorkbookParse = Callable[
+    [Sequence[Sequence[str | None]], TaxReturnHeader], TaxReturnParsed
+]
+WORKBOOK_SHEET_MAX: Final = 31  # Excel's limit on a worksheet name
+# --- end #882
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TaxReturnKind(PackFact):
@@ -100,6 +111,9 @@ class TaxReturnKind(PackFact):
     # whether tax was paid on the export and how much; None: our records don't say.
     tax_paid_fact: str | None = None
     tax_amount_fact: str | None = None
+    # --- #882 offline-tool workbook: a second format of the same return (both set or both None)
+    workbook_sheet: str | None = None  # the worksheet holding the export lines ("exp")
+    parse_workbook: TaxReturnWorkbookParse | None = None
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)
@@ -124,6 +138,13 @@ class TaxReturnKind(PackFact):
             _text(hint.fix, "a fix")
             if hint.refund_error is not None:
                 _code(hint.refund_error, "a refund error code")
+        # --- #882 offline-tool workbook
+        if (self.workbook_sheet is None) != (self.parse_workbook is None):
+            raise ValueError("a workbook sheet and a workbook parser are declared together")
+        if self.workbook_sheet is not None:
+            _text(self.workbook_sheet, "a workbook sheet name")
+            if len(self.workbook_sheet) > WORKBOOK_SHEET_MAX:
+                raise ValueError(f"a workbook sheet name is at most {WORKBOOK_SHEET_MAX} long")
 
     def hint(self, field: TaxReturnField) -> TaxReturnFieldHint:
         return next(h for h in self.hints if h.field is field)
@@ -138,4 +159,5 @@ __all__ = [
     "TaxReturnKind",
     "TaxReturnParse",
     "TaxReturnParsed",
+    "TaxReturnWorkbookParse",
 ]
