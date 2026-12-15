@@ -22,10 +22,10 @@ from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.maintenance import MaintenanceRepository, StuckDocumentRepository
-from app.repositories.owner_channel import UserChannelRepository
 from app.repositories.platform_access import ApiKeyRequestRepository, WebhookDeliveryRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.services.document_service import RENDER_TASK
+from app.services.owner_channel_erasure import OwnerChannelErasure
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import RiskRefreshRequested
 
@@ -99,7 +99,7 @@ class MaintenanceService:
     async def purge(self, *, now: datetime) -> PurgeReport:
         async with system_session(self._sessions) as s:
             repo = MaintenanceRepository(s)
-            return PurgeReport(
+            report = PurgeReport(
                 idempotency_keys=await repo.purge_idempotency_keys(
                     at=now, limit=self._settings.idempotency_purge_batch
                 ),
@@ -115,12 +115,14 @@ class MaintenanceService:
                     before=now - self._settings.webhook_delivery_retention,
                     limit=self._settings.webhook_purge_batch,
                 ),
-                user_channels=await UserChannelRepository(s).blank_revoked(
-                    now - self._settings.user_channel_revoked_retention,
-                    self._settings.webhook_purge_batch,
-                    at=now,
-                ),
             )
+        # Linked numbers (#1076, #1092): masks outbox items in the workspaces first, then blanks.
+        report.user_channels = await OwnerChannelErasure(self._sessions).purge_revoked(
+            now - self._settings.user_channel_revoked_retention,
+            self._settings.webhook_purge_batch,
+            at=now,
+        )
+        return report
 
     async def fan_out(self, queue: TaskQueue) -> int:
         async with system_session(self._sessions) as s:

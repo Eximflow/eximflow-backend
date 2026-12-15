@@ -61,6 +61,11 @@ from app.services.outbox_handlers import (
     action_registry,
 )
 from app.services.outbox_handlers import sent_hooks as registered_sent_hooks
+from app.services.report_schedule_external_delivery import (
+    external_report_problem,
+    is_external_report_email,
+)
+from app.services.report_schedule_external_delivery import parsed as parse_external_report
 
 log = get_logger("outbox")
 
@@ -139,7 +144,11 @@ class _Ready:
     attempt: int
     idempotency_key: str
     message: OutboundMessage
-    envelope: MessageEnvelope
+    # What the audit line and events say, and the approval behind the send (#891: a ready
+    # delivery without a party envelope carries them itself).
+    summary: str
+    approval_id: uuid.UUID | None
+    envelope: MessageEnvelope | None = None
 
 
 @dataclass(frozen=True)
@@ -221,6 +230,24 @@ class OutboxDispatcher:
             report.claimed = len(items)
             for item in items:
                 prepared: _Ready | _ReadyAction | None
+                # --- #891 outside recipients: re-check the standing approval right before sending.
+                if is_external_report_email(item):
+                    problem = await external_report_problem(repos, item)
+                    if problem is not None:
+                        # Ids and the code only: never the address, subject, body or file name.
+                        log.info(
+                            "outbox.external_report_refused",
+                            item_id=str(item.id),
+                            run_id=str(item.subject_id),
+                            code=problem,
+                        )
+                        await self._fail(ctx, repos, item, problem, report)
+                        continue
+                    prepared = await self._prepare_external_report(ctx, repos, item, now, report)
+                    if prepared is not None:
+                        ready.append(prepared)
+                    continue
+                # --- end #891
                 if is_member_email(item):
                     # No approval to lean on: re-check the member right before sending.
                     problem = await recipient_problem(repos, item)
@@ -414,6 +441,8 @@ class OutboxDispatcher:
             attempt=attempt,
             idempotency_key=item.idempotency_key,
             envelope=envelope,
+            summary=envelope.summary,
+            approval_id=envelope.approval_id,
             message=OutboundMessage(
                 tenant_id=ctx.tenant_id,
                 channel=envelope.channel,
@@ -428,6 +457,69 @@ class OutboxDispatcher:
                 reply_thread_id=thread.external_thread_id if thread else None,
             ),
         )
+
+    # --- #891 outside recipients (ADR 0393 "Outside recipients", ADR 0076 amendment 3)
+    async def _prepare_external_report(
+        self,
+        ctx: TenantContext,
+        repos: ApprovalRepositories,
+        item: OutboxItem,
+        now: datetime,
+        report: DispatchReport,
+    ) -> _Ready | None:
+        """A report schedule run to one outside address, after `external_report_problem` passed:
+        the content scanner (only our own link domains), then the per-address rate limit. No
+        quiet hours: the person chose the send time."""
+        email = parse_external_report(item)
+        address = email.to.lower()
+        scan = scan_outbound(
+            f"{email.subject}\n{email.body_text}",
+            ScanContext(allowed_link_domains=self._settings.app_link_domains),
+        )
+        if scan.blocked:
+            await self._fail(ctx, repos, item, "blocked", report)
+            return None
+        try:
+            decision = await self._limiter.hit(
+                f"outbox:{ctx.tenant_id}:email:{address}",
+                limit=self._settings.rate_limit,
+                window_s=self._settings.rate_window_s,
+            )
+        except RateLimiterUnavailableError:
+            await repos.outbox.defer(
+                item, until=now + RATE_LIMITER_RETRY, reason="rate_limiter_down"
+            )
+            self._note(report, item.id, "deferred")
+            return None
+        if not decision.allowed:
+            until = now + timedelta(seconds=max(decision.retry_after_s, 1))
+            await repos.outbox.defer(item, until=until, reason="rate_limited")
+            self._note(report, item.id, "deferred")
+            return None
+        attempt = await repos.outbox.begin_attempt(item, lease_until=now + self._settings.lease)
+        log.info(
+            "outbox.external_report_ready",
+            item_id=str(item.id),
+            run_id=str(item.subject_id),
+            attempt=attempt,
+        )
+        return _Ready(
+            item_id=item.id,
+            attempt=attempt,
+            idempotency_key=item.idempotency_key,
+            summary=email.summary,
+            approval_id=item.approval_id,
+            message=OutboundMessage(
+                tenant_id=ctx.tenant_id,
+                channel=Channel.EMAIL,
+                to=(address,),
+                subject=email.subject,
+                body=email.body_text,
+                attachments=(email.document_id,),
+            ),
+        )
+
+    # --- end #891
 
     @staticmethod
     async def _attachments_hidden(repos: ApprovalRepositories, envelope: MessageEnvelope) -> bool:
@@ -527,7 +619,7 @@ class OutboxDispatcher:
                 return  # another worker took over this item after our lease ended
             self._note(report, item.id, "sent")
             await self._meter(ctx, repos, item)
-            line = copy.ACTIVITY["message_sent"].format(summary=ready.envelope.summary)
+            line = copy.ACTIVITY["message_sent"].format(summary=ready.summary)
             await repos.audit.record(
                 ctx,
                 action=AuditAction.SEND,
@@ -541,10 +633,10 @@ class OutboxDispatcher:
                 type="outbox.sent",
                 subject_type=SUBJECT,
                 subject_id=item.id,
-                payload=self._event_payload(item, ready.envelope.approval_id, line),
+                payload=self._event_payload(item, ready.approval_id, line),
             )
-            if ready.envelope.approval_id is not None:
-                await self._run_sent_hook(ctx, repos, item, ready.envelope.approval_id)
+            if ready.approval_id is not None:
+                await self._run_sent_hook(ctx, repos, item, ready.approval_id)
 
     async def _run_sent_hook(
         self,
@@ -609,7 +701,7 @@ class OutboxDispatcher:
                 return
             item = await repos.outbox.mark_failed(ready.item_id, attempt=ready.attempt, error=code)
             if item is not None:
-                await self._failed_event(ctx, repos, item, ready.envelope.summary, code)
+                await self._failed_event(ctx, repos, item, ready.summary, code)
                 self._note(report, item.id, "failed")
 
     async def _fail(

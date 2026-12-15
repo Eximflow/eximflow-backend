@@ -31,6 +31,15 @@ from app.repositories.reliability import OutboxRepository, TimerRepository
 WHATSAPP = UserChannelKind.WHATSAPP.value
 
 
+@dataclass(frozen=True)
+class ErasableLink:
+    """A link that still holds a number (#1092: its outbox items are masked before it is blanked)."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    address: str
+
+
 class UserChannelRepository(BaseRepository[UserChannel]):
     model = UserChannel
 
@@ -86,39 +95,45 @@ class UserChannelRepository(BaseRepository[UserChannel]):
             "version": UserChannel.version + 1,
         }
 
-    async def blank_revoked(self, before: datetime, limit: int, *, at: datetime) -> int:
-        """Blank up to `limit` links revoked before `before` that still hold a number (the rows
-        stay: the app may not DELETE, and outbox rows reference them). Returns the count."""
-        due = (
-            select(UserChannel.id)
+    async def holding_for_user(self, user_id: uuid.UUID) -> list[ErasableLink]:
+        """The user's links that still hold a number."""
+        stmt = select(UserChannel.id, UserChannel.user_id, UserChannel.address).where(
+            UserChannel.user_id == user_id, UserChannel.address.is_not(None)
+        )
+        return [ErasableLink(r[0], r[1], str(r[2])) for r in (await self.db.execute(stmt)).all()]
+
+    async def holding_revoked(self, before: datetime, limit: int) -> list[ErasableLink]:
+        """Up to `limit` links revoked before `before` that still hold a number, oldest first."""
+        stmt = (
+            select(UserChannel.id, UserChannel.user_id, UserChannel.address)
             .where(UserChannel.revoked_at < before, UserChannel.address.is_not(None))
             .order_by(UserChannel.revoked_at)
             .limit(limit)
-            .with_for_update(skip_locked=True)
         )
+        return [ErasableLink(r[0], r[1], str(r[2])) for r in (await self.db.execute(stmt)).all()]
+
+    async def blank_ids(self, ids: Sequence[uuid.UUID], at: datetime) -> int:
+        """Blank the given revoked links that still hold a number (a link not yet revoked is
+        left alone; `revoke_for_user` goes first). Returns the count."""
         stmt: ReturningUpdate[tuple[uuid.UUID]] = (
             update(UserChannel)
-            .where(UserChannel.id.in_(due))
+            .where(
+                UserChannel.id.in_(list(ids)),
+                UserChannel.address.is_not(None),
+                UserChannel.revoked_at.is_not(None),
+            )
             .values(**self._blanking(at))
             .returning(UserChannel.id)
         )
         return len((await self.db.execute(stmt)).all())
 
-    async def blank_for_user(self, user_id: uuid.UUID, at: datetime) -> int:
-        """Revoke every live link of the user and blank every link that still holds a number.
-        A second call changes nothing."""
+    async def revoke_for_user(self, user_id: uuid.UUID, at: datetime) -> None:
+        """Revoke every live link of the user."""
         await self.db.execute(
             update(UserChannel)
             .where(UserChannel.user_id == user_id, UserChannel.revoked_at.is_(None))
             .values(revoked_at=at, active_tenant_id=None, version=UserChannel.version + 1)
         )
-        stmt: ReturningUpdate[tuple[uuid.UUID]] = (
-            update(UserChannel)
-            .where(UserChannel.user_id == user_id, UserChannel.address.is_not(None))
-            .values(**self._blanking(at))
-            .returning(UserChannel.id)
-        )
-        return len((await self.db.execute(stmt)).all())
 
 
 class MemberChannelPrefRepository(BaseRepository[MemberChannelPref]):
