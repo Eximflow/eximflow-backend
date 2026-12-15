@@ -42,7 +42,7 @@ dev ──(batch green, smoke)──▶ PR dev → stage ──(owner OK)──�
 
 ## 4. The ticket template (every section, in order; write "None" rather than delete)
 
-The GitHub issue form is `.github/ISSUE_TEMPLATE/agent-task.md`. What each section must contain:
+Tickets live in Toka (see ORCHESTRATOR §0). Write the body in markdown with the sections of `.github/ISSUE_TEMPLATE/agent-task.md` (kept as the template) and create it with `toka new --title … --body-file <file>`. What each section must contain:
 
 ### 1. Outcome and why
 Two to four sentences: what is true when this is done, who benefits, why it matters. Name the screen ids (`SHP-20`), Build Map row (`BM-87`) and API_PLAN section where they exist.
