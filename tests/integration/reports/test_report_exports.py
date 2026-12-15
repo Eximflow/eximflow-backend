@@ -33,7 +33,10 @@ from tests.integration.reports.support import (
     export_file,
     fx,
     ok,
+    party,
+    report,
     run_export,
+    shipment,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -152,6 +155,8 @@ async def test_csv_and_pdf_report_exports(
         )
     )
     assert lines[0][:2] == ["Currency", "Order"]
+    assert lines[0].count("Currency") == 1
+    assert all(len(row) == len(lines[0]) for row in lines)
     assert len(lines) == 4  # header + 3 rows, no totals in CSV
     eur = next(line for line in lines if line[1] == book.so2["ref"])
     assert eur[0] == "EUR"
@@ -323,3 +328,28 @@ async def test_report_exports_are_private_and_isolated(
     ).status_code == 404
     history = await ok(await client.get(EXPORTS, headers=ops))
     assert [(e["id"], e["report"]) for e in history["items"]] == [(job["id"], "order-book")]
+
+
+async def test_pending_documents_grouped_csv_matches_the_report(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    buyer = await party(client, ws, "Synthetic buyer", ["customer"])
+    await shipment(
+        client, ws, buyer, payment_method="lc_sight", incoterm="CIF", etd="2026-12-20T06:00:00Z"
+    )
+    view = await report(client, ws.headers(), "pending-documents", group_by="shipment")
+    group = view["groups"][0]
+    assert group["count"] >= 2
+    job = await _export(
+        client,
+        ws.headers(),
+        {"report": "pending-documents", "group_by": "shipment", "format": "csv"},
+    )
+    assert await run_export(ws, storage, job["id"]) == "ready"
+    data = await export_file(ws, storage, job["id"], ".csv")
+    header, *rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+    assert header[0] == "Shipment"
+    assert header.count("Shipment") == 1
+    assert len(rows) == group["count"]
+    assert {row[0] for row in rows} == {group["label"]}
+    assert all(len(row) == len(header) for row in rows)

@@ -253,7 +253,15 @@ class _CsvWriter:
         self._text = io.TextIOWrapper(spool, encoding="utf-8-sig", newline="")
         self._csv = csv.writer(self._text)
         self._group = ""
-        headers = [c.title for c in layout.columns]
+        # The leading group label replaces its selected column, never an unrelated
+        # column with a similar title. Date groups may have no matching column.
+        group = layout.group
+        self._columns = [
+            c
+            for c in layout.columns
+            if group is None or c.key != group.label_column or c.title != group.title
+        ]
+        headers = [c.title for c in self._columns]
         if layout.group is not None:
             headers.insert(0, layout.group.title)
         self._csv.writerow(headers)
@@ -276,8 +284,7 @@ class _CsvWriter:
     def rows(self, rows: Sequence[Mapping[str, Any]]) -> None:
         for raw in rows:
             line = [
-                self._text_of(self._layout.display(c, raw), c, self._layout)
-                for c in self._layout.columns
+                self._text_of(self._layout.display(c, raw), c, self._layout) for c in self._columns
             ]
             if self._layout.group is not None:
                 line.insert(0, self._group)
