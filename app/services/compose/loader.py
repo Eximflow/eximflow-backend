@@ -1127,11 +1127,15 @@ class SnapshotLoader:
         )
         lc = await self._lc(shipment.lc_id) if shipment.lc_id else None
         self._require(doc_type, lines, containers, booking, lc, shipment.payment_method)
-        packages, packing_totals, containers = (
-            await self._packing(shipment.id, rows, containers)
-            if doc_type in (ComposeDocType.PL, ComposeDocType.LABELS)  # --- #324
-            else ([], None, containers)
-        )
+        packages: list[PackageSnap] = []
+        packing_totals = None
+        if doc_type in (ComposeDocType.PL, ComposeDocType.LABELS):
+            packages, packing_totals, containers = await self._packing(
+                shipment.id, rows, containers
+            )
+        elif doc_type is ComposeDocType.SI and containers:
+            # Keep the shipment's line totals, but reconcile the container rows as on the PL.
+            _, _, containers = await self._packing(shipment.id, rows, containers)
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
         advance = (
