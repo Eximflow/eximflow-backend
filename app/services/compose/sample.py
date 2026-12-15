@@ -377,7 +377,36 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
         )
     elif doc_type is ComposeDocType.NON_HAZ:  # --- #678
         master = master.model_copy(
-            update={"lines": [x.model_copy(update={"dg": None}) for x in master.lines]}
+            # A non-hazardous example needs its own cargo, including the goods summary.
+            update={
+                "lc": None,
+                "lines": [
+                    LineSnap(
+                        line_no=1,
+                        description="Cotton T-shirts",
+                        hs_code="610910",
+                        quantity=Decimal("16000"),
+                        unit="KGM",
+                        packages_count=800,
+                        package_type="CT",
+                        net_weight=Decimal("16000"),
+                        gross_weight=Decimal("17250.5"),
+                        weight_unit="KGM",
+                    ),
+                    LineSnap(
+                        line_no=2,
+                        description="Cotton towels",
+                        hs_code="630260",
+                        quantity=Decimal("2500"),
+                        unit="KGM",
+                        packages_count=125,
+                        package_type="CT",
+                        net_weight=Decimal("2500"),
+                        gross_weight=Decimal("2620"),
+                        weight_unit="KGM",
+                    ),
+                ],
+            }
         )
     elif doc_type is ComposeDocType.NWPD:  # --- #678
         master = master.model_copy(

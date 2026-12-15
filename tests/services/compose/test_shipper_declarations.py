@@ -72,7 +72,13 @@ def test_regime_follows_the_mode(mode: str | None, regime: str) -> None:
 def test_non_haz_prints_the_goods_and_the_regime() -> None:
     html = _html(ComposeDocType.NON_HAZ)
     assert "IMDG Code" in html
+    for text in ("acetone", "toluene", "291411", "290230"):
+        assert text not in html.lower()
+    for text in ("Cotton T-shirts", "610910", "Cotton towels", "630260"):
+        assert text in html
     for text in ("Acetone 99.5%", "291411", "Toluene"):
+        assert text in _html(ComposeDocType.CI)
+    for text in ("800 CT", "125 CT"):
         assert text in html
     assert "NON-HAZARDOUS CARGO DECLARATION" in html
     air = _html(ComposeDocType.NON_HAZ, mode="air")
