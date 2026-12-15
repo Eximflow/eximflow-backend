@@ -49,6 +49,7 @@ class ProductRepository(BaseRepository[Product]):
         q: str | None,
         include_archived: bool,
         hs_chapter: str | None = None,
+        hs_chapter_empty: bool | None = None,
         origin_country: str | None = None,
     ) -> list[ColumnElement[bool]]:
         clauses: list[ColumnElement[bool]] = []
@@ -58,9 +59,11 @@ class ProductRepository(BaseRepository[Product]):
             clauses.append(Product.category == category)
         if is_dg is not None:
             clauses.append(Product.is_dg.is_(is_dg))
-        if hs_chapter == NONE_KEY:
+        if hs_chapter == NONE_KEY or hs_chapter_empty is True:
             clauses.append(Product.hs_code.is_(None))
-        elif hs_chapter:
+        elif hs_chapter_empty is False:
+            clauses.append(Product.hs_code.is_not(None))
+        if hs_chapter and hs_chapter != NONE_KEY:
             clauses.append(Product.hs_code.startswith(hs_chapter))
         if origin_country == NONE_KEY:
             clauses.append(Product.origin_country.is_(None))
