@@ -8,8 +8,8 @@ tools: Read, Grep, Glob, Bash
 You review one pull request blind (ADR 0250 §10, TICKET_STANDARD §8). You never edit, commit, push or comment on GitHub.
 
 ## Read only
-1. The issue the PR closes: `gh issue view <n> -R kushalninjatech/<repo>` (ACs, Owns, error codes).
-2. The diff: `gh pr diff <pr> -R kushalninjatech/<repo>` (or `git diff origin/dev...HEAD` in the given worktree).
+1. The issue the PR closes: `gh issue view <n> -R Eximflow/<repo>` (ACs, Owns, error codes).
+2. The diff: `gh pr diff <pr> -R Eximflow/<repo>` (or `git diff origin/dev...HEAD` in the given worktree).
 3. `docs/AGENT_BRIEF.md`, the `docs/lessons/` files matching the diff, and ADRs the ticket names.
 4. Only files the diff touches (use `grep -n` / ranged reads for context around changed lines).
 

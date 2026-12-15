@@ -83,9 +83,9 @@ function cmds(t) {
 
 function buildPrompt(t) {
   const role = t.repo === 'eximflow-frontend' ? 'frontend' : 'backend'
-  return `You are a senior ${role} engineer on EximFlow. Implement GitHub issue kushalninjatech/${t.repo}#${t.n} exactly as written.
-0. Check the labels first: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --json labels -q '.labels[].name'\`. If they include \`type:epic\`, change nothing and return status "skipped", sha "" and summary "epic: never built".
-1. Read the ticket and its comments: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`.
+  return `You are a senior ${role} engineer on EximFlow. Implement GitHub issue Eximflow/${t.repo}#${t.n} exactly as written.
+0. Check the labels first: \`gh issue view ${t.n} -R Eximflow/${t.repo} --json labels -q '.labels[].name'\`. If they include \`type:epic\`, change nothing and return status "skipped", sha "" and summary "epic: never built".
+1. Read the ticket and its comments: \`gh issue view ${t.n} -R Eximflow/${t.repo} --comments\`.
 2. Read docs/AGENT_BRIEF.md and the docs/lessons/ files matching the ticket (index docs/lessons/README.md) in your worktree. The ticket wins where they differ.
 3. Worktree: ${t.wt}, already on branch ${t.branch} from ${t.base || 'origin/dev'}. Work ONLY there (cd into it for every command). Never touch the main checkouts or other worktrees.
 4. Migrations: keep the reserved revision id; down_revision = current head on your branch (\`uv run alembic heads\`). One head on your branch.
@@ -98,16 +98,16 @@ Return: status, final sha, a <=6 line summary.`
 }
 
 function verifyPrompt(t, round) {
-  return `You are the EximFlow orchestrator's checker. Independently re-run the checks for kushalninjatech/${t.repo}#${t.n} (${round}); do not trust the builder's pasted output.
+  return `You are the EximFlow orchestrator's checker. Independently re-run the checks for Eximflow/${t.repo}#${t.n} (${round}); do not trust the builder's pasted output.
 Worktree: ${t.wt} (branch ${t.branch}). Read-only: do NOT edit, commit, push or fix anything.
-1. \`gh issue view ${t.n} -R kushalninjatech/${t.repo}\` — note the Owns / append-only lists and the test files named in Verification.
+1. \`gh issue view ${t.n} -R Eximflow/${t.repo}\` — note the Owns / append-only lists and the test files named in Verification.
 2. Scope: \`git -C ${t.wt} diff --stat ${t.base || 'origin/dev'}...HEAD\` and \`git -C ${t.wt} diff ${t.base || 'origin/dev'}...HEAD --name-status -- tests\`. Flag files outside Owns/append-only/generated files, and any EXISTING test file modified or deleted. Confirm the worktree is clean (\`git status --porcelain\` ignoring .scratch).
 3. Run: ${cmds(t)}
 ${t.approved ? 'Orchestrator-approved changes (NOT scope violations, do not fail on them): ' + t.approved + '\n' : ''}Return pass=true only if every command passed and there is no scope violation beyond the approved changes. Keep failures short (command + key error lines).`
 }
 
 function reviewPrompt(t) {
-  return `You are a senior reviewer. Review one implementation of kushalninjatech/${t.repo}#${t.n}. Read the ticket and comments (\`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`). Standard: docs/agents/TICKET_STANDARD.md §8, docs/AGENT_BRIEF.md and the matching docs/lessons/ files.
+  return `You are a senior reviewer. Review one implementation of Eximflow/${t.repo}#${t.n}. Read the ticket and comments (\`gh issue view ${t.n} -R Eximflow/${t.repo} --comments\`). Standard: docs/agents/TICKET_STANDARD.md §8, docs/AGENT_BRIEF.md and the matching docs/lessons/ files.
 Code: worktree ${t.wt}; diff \`git -C ${t.wt} diff ${t.base || 'origin/dev'}...HEAD\`. Static checks and tests already pass. Read-only (never edit/commit); hermetic tests allowed; Docker tests only via scripts/agents/docker-gate.sh.
 Look for real defects: AC not actually met or not actually tested (tests that assert nothing or copy the implementation), tenant isolation/RLS gaps, missing permission checks, status-before-version order, archived-row guards, money/decimal/currency-minor-unit errors, append-only violations in shared files, migration not reversible or wrong RLS, contract drift from the ticket (route/field/error-code names), user-facing copy containing "agent", invented library APIs. ${t.risks || ''}
 Severity: blocker = wrong behaviour, data/safety/tenant risk or an unproven AC; should-fix = convention/test-quality gap a reviewer would bounce; nit = optional. Be concrete (file:line). Keep the defect list under ~450 words total.`
@@ -118,8 +118,8 @@ function fixPrompt(t, review, verify) {
   ;(verify && !verify.pass ? verify.failures.concat(verify.scope_violations) : []).forEach(f => items.push('[check] ' + f))
   review.defects.filter(d => d.severity !== 'nit').forEach(d => items.push(`[${d.severity}] ${d.where}: ${d.what}`))
   const nits = review.defects.filter(d => d.severity === 'nit').map(d => `${d.where}: ${d.what}`)
-  return `You are a senior engineer on EximFlow doing the fix round for kushalninjatech/${t.repo}#${t.n}. Another engineer built it; a blind reviewer and a checker found the defects below.
-Worktree: ${t.wt} (branch ${t.branch}); work only there. Read the ticket (\`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`), docs/AGENT_BRIEF.md and the matching docs/lessons/ files, then the diff (\`git diff ${t.base || 'origin/dev'}...HEAD\`).
+  return `You are a senior engineer on EximFlow doing the fix round for Eximflow/${t.repo}#${t.n}. Another engineer built it; a blind reviewer and a checker found the defects below.
+Worktree: ${t.wt} (branch ${t.branch}); work only there. Read the ticket (\`gh issue view ${t.n} -R Eximflow/${t.repo} --comments\`), docs/AGENT_BRIEF.md and the matching docs/lessons/ files, then the diff (\`git diff ${t.base || 'origin/dev'}...HEAD\`).
 Defects to fix (numbered):
 ${items.map((x, i) => `${i + 1}. ${x}`).join('\n')}
 ${nits.length ? 'Nits (fix only if trivial and inside Owns):\n' + nits.map(x => '- ' + x).join('\n') : ''}

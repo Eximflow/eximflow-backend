@@ -1,6 +1,6 @@
 # Orchestrator runbook (and current state)
 
-For the lead Claude session that dispatches ticket agents, reviews, and merges. Read with `TICKET_STANDARD.md` (how tickets are written and verified) and `docs/AGENT_BRIEF.md` (what build agents follow). **Read `docs/agents/LESSONS.md` first** (problems already hit and solved; add an entry whenever you get stuck and solve something). The plan's entry point is the index issue **kushalninjatech/eximflow-backend#351**; the board is https://github.com/users/kushalninjatech/projects/1.
+For the lead Claude session that dispatches ticket agents, reviews, and merges. Read with `TICKET_STANDARD.md` (how tickets are written and verified) and `docs/AGENT_BRIEF.md` (what build agents follow). **Read `docs/agents/LESSONS.md` first** (problems already hit and solved; add an entry whenever you get stuck and solve something). The plan's entry point is the index issue **Eximflow/eximflow-backend#351**; the board is https://github.com/users/kushalninjatech/projects/1.
 
 ## 1. Paths
 
@@ -13,7 +13,7 @@ For the lead Claude session that dispatches ticket agents, reviews, and merges. 
 | Cloud gate (default; #664, FE #240) | `scripts/agents/cloud-gate.sh <pytest args>` (backend) / `scripts/agents/cloud-gate.sh "<vitest args>" "<playwright args>"` (frontend): runs the ticket's gate on GitHub's runners from a throwaway `gate/*` branch; prints PASSED/FAILED + run URL |
 | Docker gate (local fallback only, max 3 heavy test runs at once) | `scripts/agents/docker-gate.sh <command>` (in any backend worktree) |
 
-GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over SSH). Orchestrator may merge PRs (`mcp__github__merge_pull_request` is allowed). Build agents never push or merge; they commit, the orchestrator pushes and opens the PR.
+GitHub: organisation `Eximflow` (since 2026-12-10; repos `Eximflow/eximflow-backend`, `Eximflow/eximflow-frontend`; old `kushalninjatech/...` URLs redirect). gh CLI logged in as kushalninjatech (an org owner); push over SSH. Orchestrator merges by enqueuing (`gh pr merge <n> --squash`, §2 step 7). Build agents never push or merge; they commit, the orchestrator pushes and opens the PR.
 
 ## 2. The loop (per ticket)
 
@@ -23,7 +23,7 @@ GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over 
 4. **On report:** rerun yourself in the worktree: `make lint`, `uv run mypy`, `uv run lint-imports`, `uv run pytest -q -p no:cacheprovider tests/scripts <the ticket's hermetic tests>`, and the ticket's Docker tests through `scripts/agents/cloud-gate.sh` (never locally). Frontend: `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e specs>"` (Playwright runs there, not on the Mac).
 5. **Review:** blind Opus review (template §5) for every `M`, every `risk:high`, and every Sonnet-built ticket except small mechanical ones; docs-only: orchestrator mechanical checks (paths exist, fields covered, `tests/scripts`).
 6. **Fix round:** `SendMessage` to the *same* agent with the numbered defects (it keeps its context). Repeat 4–5 only for what changed.
-7. **Merge:** `git fetch && git rebase origin/dev` in the worktree; resolve adjacent-append conflicts by keeping both blocks; re-chain migrations if two heads (`make heads-fix`, or the `alembic-heads` bot does it on open PRs after a dev push; §3i); `make api-coverage` refreshes row statuses (commit no totals and no `VERIFY.md`, #797); add an `API_PLAN.md` row for any new route with `x-screens` (else `tests/scripts/test_api_coverage.py` fails); push; open PR (body: what changed, AC evidence, review outcome, verification); **merge when GitHub CI's `check` is green** (on a PR: lint, types, boundaries, api-coverage, audit, secrets and the *affected* tests; the full suite runs on the push to `dev`; see §3i); then refresh `dev-contract` if the API changed.
+7. **Merge:** `git fetch && git rebase origin/dev` in the worktree; resolve adjacent-append conflicts by keeping both blocks; re-chain migrations if two heads (`make heads-fix`, or the `alembic-heads` bot does it on open PRs after a dev push; §3i); `make api-coverage` refreshes row statuses (commit no totals and no `VERIFY.md`, #797); add an `API_PLAN.md` row for any new route with `x-screens` (else `tests/scripts/test_api_coverage.py` fails); push; open PR (body: what changed, AC evidence, review outcome, verification); **merge through the merge queue** (since 2026-12-10, `Eximflow` organisation): when the PR's `check` is green, run `gh pr merge <n> -R Eximflow/<repo> --squash`. With the `dev` ruleset on, this **enqueues** the PR: GitHub groups up to 5 queued PRs, runs the full suite on the combined head (`merge_group`), and merges them if `check` passes (backend) / `ci` passes (frontend). A failing group drops its PRs out of the queue with a comment; fix, then enqueue again. Never `--admin`, and never the MCP merge tool (it bypasses the queue or fails). Trains are no longer needed: enqueue each green PR. Until the ruleset is on, the same command merges directly. Watch with `gh pr view <n> --json state,mergeStateStatus`. Then refresh `dev-contract` if the API changed.
 8. **Unblock:** relabel tickets whose blockers merged (`status:blocked` → `status:agent-ready`) with a comment.
 
 Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_REQUIRE_DOCKER=1 make check`, ~50 min) unless CI already covers it.
@@ -139,8 +139,8 @@ Details are in `docs/agents/LESSONS.md`.
 ## 4. Dispatch prompt template (build agent)
 
 ```
-You are a senior <backend|frontend> engineer on EximFlow. Implement GitHub issue kushalninjatech/<repo>#<n> exactly as written.
-1. Read the ticket and its comments: `gh issue view <n> -R kushalninjatech/<repo> --comments`.
+You are a senior <backend|frontend> engineer on EximFlow. Implement GitHub issue Eximflow/<repo>#<n> exactly as written.
+1. Read the ticket and its comments: `gh issue view <n> -R Eximflow/<repo> --comments`.
 2. Read docs/AGENT_BRIEF.md and the docs/lessons/ files matching the ticket (index docs/lessons/README.md) in your worktree. The ticket wins where they differ.
 3. Worktree: <path>, already on branch <branch> from dev. Work only there. Run `uv sync` / `pnpm install --frozen-lockfile --prefer-offline` first.
 4. Migrations: keep the reserved revision id; down_revision = current head (`uv run alembic heads`).
@@ -159,7 +159,7 @@ Build agents can run in Claude Code cloud VMs (Ubuntu, 4 vCPU, 16 GB, Docker) in
 **Dispatch** (from the ticket worktree, after pushing the branch; `--cloud` needs a TTY, hence `script`):
 ```
 git -C <repo> worktree add -q <wt> -b t/<n>-<slug> origin/dev && git -C <wt> push -q -u origin t/<n>-<slug>
-gh issue edit <n> -R kushalninjatech/<repo> --add-label status:in-progress --remove-label status:agent-ready
+gh issue edit <n> -R Eximflow/<repo> --add-label status:in-progress --remove-label status:agent-ready
 cd <wt> && script -q /tmp/launch-<n>.log claude --model sonnet --cloud "$(cat prompt-<n>.md)" </dev/null >/dev/null 2>&1
 grep -ao 'session_[A-Za-z0-9]*' /tmp/launch-<n>.log | head -1        # the session id
 ```
@@ -169,7 +169,7 @@ cd <wt> && script -q /tmp/f-<n>.log claude -p "$(cat fix-<n>.md)" --cloud <sessi
 ```
 `--model` must be passed (the session runs the model you launch with; the pilot's ran `claude-sonnet-5-5`).
 
-**Prompt = §4 template with these changes:** read the ticket with `gh api repos/kushalninjatech/<repo>/issues/<n> --jq .body` (and `/comments`); ignore Mac paths in the ticket (work in the VM checkout, `git checkout t/<n>-<slug>`); backend: start Docker first if `docker info` fails (`nohup dockerd >/tmp/dockerd.log 2>&1 &`), run the ticket's Docker tests in the VM with `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest …` as the feedback loop, then `scripts/agents/cloud-gate.sh …`; frontend: Playwright in the VM only with a temporary, uncommitted config extending `playwright.config.ts` with `launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] }` (the Playwright browser download is blocked), the gate is the real check; **push the ticket branch** (`git push origin t/<n>-<slug>`, never others); if `git push`/`gh api` says "GitHub access to this repository is not enabled", call `add_repo` with `access: "push"`; the final message holds the PR description, final sha, gate URL. The orchestrator opens the PR from the Mac (GraphQL is blocked in the VM).
+**Prompt = §4 template with these changes:** read the ticket with `gh api repos/Eximflow/<repo>/issues/<n> --jq .body` (and `/comments`); ignore Mac paths in the ticket (work in the VM checkout, `git checkout t/<n>-<slug>`); backend: start Docker first if `docker info` fails (`nohup dockerd >/tmp/dockerd.log 2>&1 &`), run the ticket's Docker tests in the VM with `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest …` as the feedback loop, then `scripts/agents/cloud-gate.sh …`; frontend: Playwright in the VM only with a temporary, uncommitted config extending `playwright.config.ts` with `launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] }` (the Playwright browser download is blocked), the gate is the real check; **push the ticket branch** (`git push origin t/<n>-<slug>`, never others); if `git push`/`gh api` says "GitHub access to this repository is not enabled", call `add_repo` with `access: "push"`; the final message holds the PR description, final sha, gate URL. The orchestrator opens the PR from the Mac (GraphQL is blocked in the VM).
 
 **Monitor without reading transcripts:** watch the branch and the gate refs from the Mac (`git ls-remote origin refs/heads/t/<n>-*`, `gh api repos/<repo>/git/matching-refs/heads/gate/t-<n>`, then `gh run view <id>`). A stop pushes nothing, so also read the session's end once per check (`RemoteTrigger get_run_log` with the session id: newest 200 events, 20–40K tokens, so not more than every 15 min; the last `result:` line is the final message).
 
@@ -180,7 +180,7 @@ cd <wt> && script -q /tmp/f-<n>.log claude -p "$(cat fix-<n>.md)" --cloud <sessi
 ## 5. Review prompt template (blind, Opus)
 
 ```
-You are a senior reviewer. Review one implementation of kushalninjatech/<repo>#<n>. Read the ticket and comments (`gh issue view ...`). Standard: TICKET_STANDARD §8, AGENT_BRIEF and the matching docs/lessons/ files.
+You are a senior reviewer. Review one implementation of Eximflow/<repo>#<n>. Read the ticket and comments (`gh issue view ...`). Standard: TICKET_STANDARD §8, AGENT_BRIEF and the matching docs/lessons/ files.
 Code: worktree <path>; diff `git -C <path> diff origin/dev...HEAD`. Static checks/tests already pass. Read-only; hermetic tests allowed.
 Look for real defects: <ticket-specific risks>. Output (< 450 words): scores 1–5 (correctness, tests, scope, conventions), defects with file:line and severity (blocker/should-fix/nit), verdict.
 ```
@@ -534,7 +534,7 @@ Goal from the owner: merge to `dev` ~4× faster without lowering safety. Plan an
 - **Measured (full run, wall time):** before 20.8 min (6 shards, shard jobs 12.5–19.7 min); after 16.4 min (8 shards, shard jobs 10–15.5 min). 10 shards gave 14.4 min but takes 16 of the ~20 concurrent jobs.
 - **PR runs:** in a replay of 40 dev merges, full runs went from 27 to 25 with the (fail-closed) registry rule. The PR-side gain needs **#799** (split `copy.py`/`deps.py`/`router.py`/`models/__init__.py`). #799 is agent-ready but **held for a quiet window** agreed by every session.
 - **Biggest real gain:** PRs no longer go CONFLICTING on generated files. GitHub silently runs no CI on a conflicting PR; check `gh pr view <n> --json mergeable` when a push shows no run.
-- **Owner steps pending** (`eximflow-wt/s15d-handoff/OWNER_CHECKLIST.md`): free GitHub org, transfer both repos, Claude GitHub App on the org, ruleset on `dev` with the merge queue (squash; batches 1–5; backend requires `check`, **frontend requires `ci`**), optional `CI_BOT_TOKEN` for the heads bot. Both CI workflows already have `merge_group:`. After the move: replace `kushalninjatech/...` in scripts and docs, and change §2 step 7 from "merge when green" to "enqueue" (`gh pr merge <n> --squash` enqueues once the queue is required).
+- **Owner steps pending** (`eximflow-wt/s15d-handoff/OWNER_CHECKLIST.md`): free GitHub org, transfer both repos, Claude GitHub App on the org, ruleset on `dev` with the merge queue (squash; batches 1–5; backend requires `check`, **frontend requires `ci`**), optional `CI_BOT_TOKEN` for the heads bot. Both CI workflows already have `merge_group:`. After the move: replace `Eximflow/...` in scripts and docs, and change §2 step 7 from "merge when green" to "enqueue" (`gh pr merge <n> --squash` enqueues once the queue is required).
 - **Session rules used:** when the owner pauses CI for a priority run, every session holds pushes and merges and cancels its own runs. A session must not cancel another session's runs if that session's permissions refused it. Shard measurements compare the shards' own step times, which queueing barely changes.
 - **Next options (owner decisions):** 10–12 shards after the org move; larger or paid runners; a ticket to speed up the slowest test files (the acceptance journey alone takes 766–1,154 s).
 
