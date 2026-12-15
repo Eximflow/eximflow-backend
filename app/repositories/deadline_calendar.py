@@ -34,12 +34,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.bank_constants import BankSubmissionStatus
 from app.core.money_constants import GUARANTEE_SUBJECT, LIVE_GUARANTEE_STATUSES
 from app.core.payment_constants import InvoiceKind, InvoiceStatus, RealisationStatus
 from app.core.rules_constants import LC_ENDED_STATUSES
 from app.core.shipment_constants import OPEN_TASK_STATUSES, TERMINAL_STATUSES
 from app.core.subjects import SubjectType
 from app.models.bank_guarantee import BankGuarantee
+from app.models.bank_submission import BankSubmission
 from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.party import Party
 from app.models.party_kyc import PartyKycDocument
@@ -183,6 +185,8 @@ class DeadlineCalendarRepository:
             branches.append(self._shipment_date("eta", Shipment.eta, start, end))
         if "guarantee_expiry" in wanted:
             branches.append(self._guarantee_expiry(lo, hi))
+        if "bank_maturity" in wanted:
+            branches.append(self._bank_maturity(lo, hi))
         if "lc_expiry" in wanted:
             branches.append(self._lc_expiry(lo, hi))
         if "lc_presentation" in wanted:
@@ -282,6 +286,27 @@ class DeadlineCalendarRepository:
             BankGuarantee.expiry_date < hi,
         )
         return _branch(stmt, BankGuarantee.expiry_date)
+
+    def _bank_maturity(self, lo: date, hi: date) -> Select[Any]:
+        stmt = select(
+            *_columns(
+                kind="bank_maturity",
+                sub=None,
+                record_id=BankSubmission.id,
+                subject_type=SubjectType.BANK_SUBMISSION.value,
+                subject_id=BankSubmission.id,
+                at=_midnight(BankSubmission.maturity_date),
+                all_day=True,
+                time_zone=None,
+                ref=BankSubmission.ref,
+                detail=None,
+            )
+        ).where(
+            BankSubmission.status == BankSubmissionStatus.ACCEPTED.value,
+            BankSubmission.maturity_date >= lo,
+            BankSubmission.maturity_date < hi,
+        )
+        return _branch(stmt, BankSubmission.maturity_date)
 
     def _lc_expiry(self, lo: date, hi: date) -> Select[Any]:
         stmt = select(

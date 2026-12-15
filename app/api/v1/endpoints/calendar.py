@@ -26,9 +26,11 @@ Service = Annotated[DeadlineCalendarService, Depends(get_deadline_calendar_servi
     summary="Deadlines in a time range",
     description=(
         "Every dated deadline of the workspace in `[from, to)`: cut-offs, ETD/ETA, LC expiry and "
-        "last presentation day, guarantee expiry, realisation due, invoice due, certificate expiry and task due "
+        "last presentation day, guarantee expiry, bank submission maturity, realisation due, "
+        "invoice due, certificate expiry and task due "
         f"dates, sorted by time then kind. At most {MAX_RANGE_DAYS} days per request "
-        "(`calendar_range_too_long`). Payment, guarantee and realisation deadlines need `finance:read`. "
+        "(`calendar_range_too_long`). Payment, guarantee, maturity and realisation deadlines "
+        "need `finance:read`. "
         "`licence_expiry` is accepted but has no source yet, so it returns no items. `done` is "
         "always false in v1: finished items are not listed. Each source is cut at 2000 rows "
         "(soonest first) per request."

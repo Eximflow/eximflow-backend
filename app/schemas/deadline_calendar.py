@@ -15,6 +15,7 @@ class CalendarEventKind(StrEnum):
     ETD = "etd"
     ETA = "eta"
     GUARANTEE_EXPIRY = "guarantee_expiry"
+    BANK_MATURITY = "bank_maturity"
     LC_EXPIRY = "lc_expiry"
     LC_PRESENTATION = "lc_presentation"
     REALISATION_DUE = "realisation_due"
@@ -30,6 +31,7 @@ FINANCE_KINDS = frozenset(
         CalendarEventKind.PAYMENT_DUE,
         CalendarEventKind.REALISATION_DUE,
         CalendarEventKind.GUARANTEE_EXPIRY,
+        CalendarEventKind.BANK_MATURITY,
     }
 )
 
@@ -50,6 +52,7 @@ class CalendarEvent(BaseModel):
         "shipment",
         "letter_of_credit",
         "bank_guarantee",
+        "bank_submission",
         "invoice",
         "realisation",
         "product",
