@@ -597,6 +597,8 @@ class SalesOrderService(OrderBase):
                 reason = "no_supplier"
             elif wanted is not None and ln.supplier_id not in wanted:
                 reason = "not_selected"
+            elif ln.cancelled_qty >= ln.quantity:
+                reason = "cancelled"
             if reason:
                 skipped.append(SkippedLine(line_id=ln.id, line_no=ln.line_no, reason=reason))
                 continue
@@ -638,7 +640,7 @@ class SalesOrderService(OrderBase):
                         sales_order_line_id=ln.id,
                         product_id=ln.product_id,
                         description=ln.description,
-                        quantity=ln.quantity,
+                        quantity=ln.quantity - ln.cancelled_qty,
                         unit=ln.unit,
                         packing=ln.packing,
                         unit_price=ln.unit_cost,
