@@ -55,6 +55,8 @@ class ExportQuery:
     etd_from: date | None = None
     etd_to: date | None = None
     category: str | None = None
+    hs_chapter: str | None = None
+    hs_chapter_empty: bool | None = None
     is_dg: bool | None = None
     trade_direction: str | None = None
     created_from: datetime | None = None
@@ -97,7 +99,12 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
         case ExportResource.PRODUCTS:
             stmt = select(Product).where(
                 *ProductRepository.filters(
-                    category=f.category, is_dg=f.is_dg, q=f.q, include_archived=False
+                    category=f.category,
+                    is_dg=f.is_dg,
+                    q=f.q,
+                    include_archived=False,
+                    hs_chapter=f.hs_chapter,
+                    hs_chapter_empty=f.hs_chapter_empty,
                 )
             )
             return _created(stmt, Product, f).order_by(Product.name, Product.id)

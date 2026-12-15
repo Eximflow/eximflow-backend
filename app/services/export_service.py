@@ -215,7 +215,17 @@ register(
                 "grade",
             ),
         ),
-        frozenset({"q", "category", "is_dg", "created_from", "created_to"}),
+        frozenset(
+            {
+                "q",
+                "category",
+                "is_dg",
+                "hs_chapter",
+                "hs_chapter_empty",
+                "created_from",
+                "created_to",
+            }
+        ),
     )
 )
 register(
@@ -443,6 +453,8 @@ def _query(filters: dict[str, Any]) -> ExportQuery:
         etd_from=f.etd_from,
         etd_to=f.etd_to,
         category=f.category,
+        hs_chapter=f.hs_chapter,
+        hs_chapter_empty=f.hs_chapter_empty,
         is_dg=f.is_dg,
         trade_direction=f.trade_direction,
         created_from=f.created_from,

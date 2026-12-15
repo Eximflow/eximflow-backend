@@ -327,3 +327,34 @@ async def test_product_xlsx_search_matches_hs_prefix_and_sku(
         book = load_workbook(io.BytesIO(await _content(storage, ws, job["id"], "xlsx")))
         assert book.active is not None
         assert list(book.active.values) == [("SKU",), ("QA1215-SB",)]
+
+
+async def test_product_workbook_filters_hs_chapter_and_presence(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    from tests.integration.products.support import product
+
+    await product(client, ws, sku="SB", name="Benzoate", hs_code="291631")
+    await product(client, ws, sku="COT", name="Cotton", hs_code="520812")
+    await product(client, ws, sku="NONE", name="No code", hs_code=None, hs_country=None)
+    body = {"resource": "products", "format": "xlsx", "columns": ["sku"]}
+    for filters, expected in [
+        ({"hs_chapter": "29"}, ["SB"]),
+        ({"hs_chapter_empty": True}, ["NONE"]),
+        ({"hs_chapter_empty": False}, ["SB", "COT"]),
+        ({"hs_chapter": "52", "q": "Cotton"}, ["COT"]),
+    ]:
+        job = await ok(
+            await client.post(URL, json={**body, "filters": filters}, headers=ws.headers()), 202
+        )
+        await _run(ws, storage, job["id"])
+        book = load_workbook(io.BytesIO(await _content(storage, ws, job["id"], "xlsx")))
+        assert book.active is not None
+        assert list(book.active.values) == [("SKU",), *((sku,) for sku in expected)]
+    for resource, chapter in [("parties", "29"), ("products", "2%"), ("products", "291631")]:
+        invalid = await client.post(
+            URL,
+            json={"resource": resource, "filters": {"hs_chapter": chapter}},
+            headers=ws.headers(),
+        )
+        assert invalid.status_code == 422
