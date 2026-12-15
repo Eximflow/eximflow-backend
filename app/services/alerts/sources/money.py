@@ -55,7 +55,7 @@ async def ebrc_missing(db: DbSession, actx: AlertContext) -> list[RawAlert]:
             subject_type="realisation",
             subject_id=r.id,
             subject_ref=r.invoice_ref,
-            href="/payments/realisation",
+            href=f"/payments/realisation?id={r.id}",
             due_on=r.realised_on + timedelta(days=EBRC_GRACE_DAYS),
             params={
                 "ref": r.invoice_ref or "an export invoice",
@@ -86,7 +86,7 @@ async def forward_cover(db: DbSession, actx: AlertContext) -> list[RawAlert]:
                 subject_type=SubjectType.FX_CONTRACT.value,
                 subject_id=r.id,
                 subject_ref=r.ref,
-                href="/payments/forwards",
+                href=f"/payments/forwards?id={r.id}",
                 due_on=r.maturity_date,
                 params={
                     "ref": r.ref,
@@ -115,7 +115,7 @@ async def incentive_shortfalls(db: DbSession, actx: AlertContext) -> list[RawAle
                 subject_type="incentive_claim",
                 subject_id=r.id,
                 subject_ref=f"{name} · {r.shipment_ref}",
-                href="/payments/incentives",
+                href=f"/payments/incentives?id={r.id}",
                 due_on=r.claim_deadline,
                 params={
                     "programme": name,

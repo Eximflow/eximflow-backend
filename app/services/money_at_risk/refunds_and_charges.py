@@ -106,7 +106,7 @@ async def collect_refunds_held(db: DbSession, actx: AlertContext) -> Direct:
             subject_type="incentive_claim",
             subject_id=r.id,
             subject_ref=f"{name} · {r.shipment_ref}",
-            href="/payments/incentives",
+            href=f"/payments/incentives?id={r.id}",
             due_on=r.declaration_date + timedelta(days=REFUND_HELD_AFTER_DAYS),
             params=refund_params(name, r.declaration_ref, r.declaration_date, today),
             amount=(r.currency, r.owed),

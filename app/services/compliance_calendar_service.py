@@ -33,11 +33,11 @@ MAX_RANGE_DAYS = 400
 
 # Where each record is shown in the app. The one place the routes live.
 HREFS: dict[str, str] = {
-    "company_registration": "/settings/registrations",
+    "company_registration": "/settings/registrations?id={id}",
     "product_certificate": "/products/{id}/certificates",
     "party_kyc_document": "/parties/{id}/kyc",
-    "incentive_claim": "/payments/incentives/{id}",
-    "realisation_record": "/payments/realisation/{id}",
+    "incentive_claim": "/payments/incentives?id={id}",
+    "realisation_record": "/payments/realisation?id={id}",
 }
 
 

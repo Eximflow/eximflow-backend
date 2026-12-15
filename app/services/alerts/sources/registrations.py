@@ -40,7 +40,7 @@ class RegistrationAlertSource:
                     subject_type=SubjectType.COMPANY_REGISTRATION.value,
                     subject_id=r.id,
                     subject_ref=r.number,
-                    href="/settings/registrations",
+                    href=f"/settings/registrations?id={r.id}",
                     due_on=r.valid_to,
                     params={
                         "name": rtype.name if rtype is not None else r.type_code,

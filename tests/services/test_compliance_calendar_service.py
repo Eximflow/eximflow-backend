@@ -141,9 +141,9 @@ async def test_items_merge_sorted_by_date_then_kind() -> None:
     by_id = {i.subject_id: i for i in out.items}
     assert by_id[cert].href == f"/products/{product}/certificates"
     assert by_id[kyc].href == f"/parties/{party}/kyc"
-    assert by_id[claim].href == f"/payments/incentives/{claim}"
-    assert by_id[real].href == f"/payments/realisation/{real}"
-    assert by_id[reg].href == "/settings/registrations"
+    assert by_id[claim].href == f"/payments/incentives?id={claim}"
+    assert by_id[real].href == f"/payments/realisation?id={real}"
+    assert by_id[reg].href == f"/settings/registrations?id={reg}"
     assert by_id[real].title == "Proceeds of invoice INV-1 are due"
     assert all(not i.done for i in out.items)
 

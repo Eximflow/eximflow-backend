@@ -301,7 +301,7 @@ async def test_ac1_ebrc_missing_after_grace_without_duplicates(
     assert item["severity"] == "warning"
     assert item["due_on"] == days(-20 + 15).isoformat()
     assert item["amount"] == {"currency": "USD", "amount": "2500.0000"}
-    assert item["subject"]["href"] == "/payments/realisation"
+    assert item["subject"]["href"] == f"/payments/realisation?id={late}"
     assert item["subject"]["ref"] in item["title"]
 
     # The records already listed as proceeds alerts are not listed twice.
@@ -441,7 +441,7 @@ async def test_ac4_forward_cover_balance_near_maturity(
     assert item["key"] == key("forward_cover_maturing", "fx_contract", near)
     assert (item["severity"], item["days_left"]) == ("warning", 10)
     assert item["amount"] == {"currency": "USD", "amount": "40000.0000"}
-    assert item["subject"]["href"] == "/payments/forwards"
+    assert item["subject"]["href"] == f"/payments/forwards?id={near}"
     assert by_id[soon]["severity"] == "critical"
 
     # A member limited to an entity sees none: forward contracts belong to no entity.
@@ -477,7 +477,7 @@ async def test_ac5_incentives_not_credited_with_shortfall(
     item = by_id[sanctioned]
     assert item["key"] == key("incentive_not_credited", "incentive_claim", sanctioned)
     assert item["amount"]["currency"] == "INR"
-    assert item["subject"]["href"] == "/payments/incentives"
+    assert item["subject"]["href"] == f"/payments/incentives?id={sanctioned}"
     assert shipment["ref"] in item["subject"]["ref"]
     assert item["due_on"] is None
 
