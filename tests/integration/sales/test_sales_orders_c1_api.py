@@ -413,3 +413,55 @@ async def test_order_document_preview_includes_matching_buyer_rules(
             assert coo["status"] == "missing"
         else:
             assert not matching
+
+
+@pytest.mark.parametrize("cancelled", ["2.50", "8.25"])
+async def test_supplier_orders_exclude_cancelled_demand(
+    client: httpx.AsyncClient, ws: Workspace, m: Master, cancelled: str
+) -> None:
+    so = await confirmed_order(client, ws, m, qty="8.25")
+    url = f"{SO}/{so['id']}"
+    lid = so["lines"][0]["id"]
+    await ok(
+        await client.post(
+            f"{url}/lines/{lid}/cancel",
+            json={"qty": cancelled, "reason": "Buyer reduced"},
+            headers=ws.headers(),
+        )
+    )
+    result = await client.post(f"{url}/purchase-orders", headers=ws.headers())
+    if cancelled == "8.25":
+        assert result.status_code == 409
+        expected = "0.0000"
+    else:
+        split = await ok(result, 201)
+        assert len(split["purchase_orders"]) == 1
+        expected = "5.7500"
+        assert split["purchase_orders"][0]["lines"][0]["quantity"] == expected
+        assert (
+            await client.post(f"{url}/purchase-orders", headers=ws.headers())
+        ).status_code == 409
+    detail = await ok(await client.get(f"{url}/fulfilment", headers=ws.headers()))
+    assert detail["lines"][0]["ordered"] == "8.2500"
+    assert detail["lines"][0]["purchased"] == expected
+
+
+async def test_supplier_order_skips_short_closed_line_in_mixed_order(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    so = await confirmed_order(client, ws, m)
+    extra = line(m.toluene, "50", "2.0000", unit_cost="1.0000", supplier_id=m.supplier)
+    await ok(await _amend(client, ws, so, {"lines": [_line(so), extra]}))
+    url = f"{SO}/{so['id']}"
+    lid = so["lines"][0]["id"]
+    await ok(
+        await client.post(
+            f"{url}/lines/{lid}/cancel", json={"reason": "Short close"}, headers=ws.headers()
+        )
+    )
+    split = await ok(await client.post(f"{url}/purchase-orders", headers=ws.headers()), 201)
+    assert split["skipped"] == [{"line_id": lid, "line_no": 1, "reason": "cancelled"}]
+    assert len(split["purchase_orders"]) == 1
+    lines = split["purchase_orders"][0]["lines"]
+    assert len(lines) == 1
+    assert lines[0]["quantity"] == "50.0000"
