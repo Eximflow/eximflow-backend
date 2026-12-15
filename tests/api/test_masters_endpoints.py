@@ -166,7 +166,13 @@ async def test_credit_approval_needs_approvals_decide(
 
 
 class FakeCredit:
-    async def exposure(self, party_id: uuid.UUID) -> ExposureRead:
+    def __init__(self) -> None:
+        self.calls: list[tuple[uuid.UUID, uuid.UUID | None]] = []
+
+    async def exposure(
+        self, party_id: uuid.UUID, *, order_id: uuid.UUID | None = None
+    ) -> ExposureRead:
+        self.calls.append((party_id, order_id))
         return ExposureRead(
             party_id=party_id,
             base_currency="INR",
@@ -187,8 +193,13 @@ async def test_exposure_is_for_finance_and_approvers(
     app: FastAPI, client: httpx.AsyncClient, role: Role, code: int
 ) -> None:
     as_role(app, role)
-    app.dependency_overrides[get_credit_service] = FakeCredit
-    assert (await client.get(f"{API}/parties/{uuid.uuid4()}/exposure")).status_code == code
+    credit = FakeCredit()
+    app.dependency_overrides[get_credit_service] = lambda: credit
+    party_id, order_id = uuid.uuid4(), uuid.uuid4()
+    url = f"{API}/parties/{party_id}/exposure"
+    assert (await client.get(url)).status_code == code
+    assert (await client.get(url, params={"order_id": str(order_id)})).status_code == code
+    assert credit.calls == ([(party_id, None), (party_id, order_id)] if code == 200 else [])
 
 
 async def test_only_finance_writes_credit_limits(app: FastAPI, client: httpx.AsyncClient) -> None:
