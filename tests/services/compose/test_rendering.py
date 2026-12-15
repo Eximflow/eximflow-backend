@@ -198,3 +198,17 @@ def test_quotation_presents_grouped_quantities_and_preserves_master_units() -> N
     assert ctx.master.lines[0].unit == "KGM"
     assert printed["buyer.address"][0]
     assert check_agreement(shared_fields(ctx), html) == []
+
+
+def test_supplier_order_preview_has_one_landmark_and_no_skipped_headings() -> None:
+    po = ComposeDocType.SUPPLIER_PO
+    html = render(builtin(po).source, build_view(sample_context(po)))
+    assert html.count("<main>") == html.count("</main>") == 1
+    main = html.split("<main>")[1].split("</main>")[0]
+    assert main.count("<h1>") == 1
+    assert (
+        main.index("<h1>PURCHASE ORDER</h1>")
+        < main.index("<h2>Buyer</h2>")
+        < main.index("<h2>Supplier</h2>")
+    )
+    assert "<h3>" not in main

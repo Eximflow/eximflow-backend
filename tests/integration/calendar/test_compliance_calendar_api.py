@@ -181,7 +181,7 @@ async def test_ac1_lut_appears_as_registration_renewal_with_its_pack(
             "due_on": "2027-03-31",
             "subject_type": "company_registration",
             "subject_id": reg_id,
-            "href": "/settings/registrations",
+            "href": f"/settings/registrations?id={reg_id}",
             "pack_code": "IN",
             "done": False,
         }
@@ -289,7 +289,7 @@ async def test_ac3_open_claim_appears_closed_claim_does_not(
     items = await _calendar(client, ws, kind="claim_deadline")
     assert [i["id"] for i in items] == [f"claim_deadline:{open_id}"]
     item = items[0]
-    assert item["href"] == f"/payments/incentives/{open_id}"
+    assert item["href"] == f"/payments/incentives?id={open_id}"
     assert item["pack_code"] == "IN"
     assert item["due_on"] == "2026-12-20"
     assert item["title"] == "RODTEP claim 1234567 is due"
@@ -306,7 +306,7 @@ async def test_ac4_open_realisation_appears_complete_one_does_not(
     await _realisation(client, ws, date(2027, 1, 6), status="complete")
     items = await _calendar(client, ws, kind="realisation_deadline")
     assert [i["id"] for i in items] == [f"realisation_deadline:{open_id}"]
-    assert items[0]["href"] == f"/payments/realisation/{open_id}"
+    assert items[0]["href"] == f"/payments/realisation?id={open_id}"
     assert items[0]["kind_label"] == "Export proceeds deadline"
     assert items[0]["pack_code"] == "IN"
 

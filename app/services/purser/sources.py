@@ -16,7 +16,7 @@ from decimal import Decimal
 from pydantic import JsonValue
 
 from app.ai.purser.tools import RecordRef
-from app.core.payment_constants import OPEN_INCENTIVE_STATUSES, OPEN_INVOICE_STATUSES
+from app.core.payment_constants import OPEN_INCENTIVE_STATUSES
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
 from app.repositories.activity import AuditRepository
@@ -74,26 +74,23 @@ class ModuleSources:
                 AuditRepository(s),
                 fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
             )
+            repos = PaymentRepositories.on(s)
             service = ReceivablesService(
                 ctx,
-                PaymentRepositories.on(s),
+                repos,
                 PaymentLookups.on(s),
                 numbering,
                 amounts_visible=True,
             )
-            summary = await service.summary()
-            page = await service.list(
-                statuses=sorted(OPEN_INVOICE_STATUSES),
-                bucket=None,
-                customer_id=party_id,
-                shipment_id=None,
-                q=None,
-                cursor=None,
-                limit=100,
+            summary, invoices = await service.open_snapshot(
+                customer_id=party_id, overdue_only=overdue_only, limit=MAX_INVOICES
             )
-        invoices = [i for i in page.items if not overdue_only or i.days_overdue > 0]
-        invoices.sort(key=lambda i: (-i.days_overdue, i.due_date, i.ref))
-        invoices = invoices[:MAX_INVOICES]
+            # Approval counts are workspace-wide. Never present them as buyer or overdue totals.
+            waiting = (
+                await repos.reminders.waiting_count()
+                if party_id is None and not overdue_only
+                else None
+            )
         data: dict[str, JsonValue] = {
             "outstanding": [
                 {"currency": a.currency, "amount": _amount(a.amount), "invoices": a.count}
@@ -112,7 +109,6 @@ class ModuleSources:
                 }
                 for b in summary.ageing
             ],
-            "reminders_waiting": summary.reminders_waiting,
             "invoices": [
                 {
                     "id": str(i.id),
@@ -128,6 +124,8 @@ class ModuleSources:
                 for i in invoices
             ],
         }
+        if waiting is not None:
+            data["reminders_waiting"] = waiting
         if party_id is not None:
             data["customer_id"] = str(party_id)
         return SourceResult(data, [RecordRef("invoice", i.id, i.ref or "") for i in invoices])

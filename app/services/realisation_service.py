@@ -550,6 +550,7 @@ class RealisationService:
         stage: str | None,
         invoice_id: uuid.UUID | None,
         shipment_id: uuid.UUID | None,
+        realisation_id: uuid.UUID | None = None,
         cursor: str | None,
         limit: int | None,
     ) -> Page[RealisationRead]:
@@ -558,6 +559,7 @@ class RealisationService:
             stage=stage,
             invoice_id=invoice_id,
             shipment_id=shipment_id,
+            realisation_id=realisation_id,
             cursor=cursor,
             limit=limit,
         )

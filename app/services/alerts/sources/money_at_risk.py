@@ -75,7 +75,7 @@ async def incentives_unclaimed(db: DbSession, actx: AlertContext) -> list[RawAle
                 subject_type="incentive_claim",
                 subject_id=r.id,
                 subject_ref=f"{name} · {r.shipment_ref}",
-                href=INCENTIVES_HREF,
+                href=f"{INCENTIVES_HREF}?id={r.id}",
                 due_on=r.claim_deadline,
                 params={
                     "programme": name,

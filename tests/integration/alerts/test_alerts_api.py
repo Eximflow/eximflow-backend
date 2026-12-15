@@ -216,7 +216,7 @@ async def test_ac1_the_four_kinds_from_existing_records(
 
     assert reg["key"] == w.keys["registration"]
     assert (reg["due_on"], reg["days_left"]) == (days(20).isoformat(), 20)
-    assert reg["subject"]["href"] == "/settings/registrations"
+    assert reg["subject"]["href"] == f"/settings/registrations?id={reg['subject']['id']}"
     assert reg["subject"]["ref"] == "0123456789"
     assert reg["amount"] is None
 
@@ -262,7 +262,7 @@ async def test_the_edges_of_the_four_kinds(client: httpx.AsyncClient, ws: Worksp
     assert by_key[reg_key(soon_reg)]["severity"] == "info"
     assert reg_key(far_reg) not in by_key
     # A paid invoice whose realisation record is still open past its deadline: a "realisation"
-    # subject linking to the realisation list.
+    # subject linking to the exact realisation.
     cust = await customer(client, ws)
     so = await sales_order(client, ws, cust)
     paid = await invoice(client, ws, so["id"], amount="50.00", issue_date="2025-02-01")
@@ -272,7 +272,7 @@ async def test_the_edges_of_the_four_kinds(client: httpx.AsyncClient, ws: Worksp
     [record] = [i for i in items if i["subject"]["type"] == "realisation"]
     assert record["kind"] == "proceeds_deadline_passed"
     assert record["key"].startswith("proceeds_deadline_passed:realisation:")
-    assert record["subject"]["href"] == "/payments/realisation"
+    assert record["subject"]["href"] == f"/payments/realisation?id={record['subject']['id']}"
     assert record["due_on"] == "2025-11-01"
     assert record["amount"] == {"currency": "USD", "amount": "50.0000"}
 

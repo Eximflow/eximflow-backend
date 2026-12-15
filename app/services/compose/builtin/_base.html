@@ -8,7 +8,7 @@
   @bottom-right { content: "{{ t.common.page }} " counter(page) " {{ t.common.page_of }} " counter(pages); font-size: 8pt; } }
 body { font-family: "DejaVu Sans", "Helvetica", "Arial", sans-serif; font-size: 9pt; color: #111; }
 h1 { font-size: 15pt; margin: 0 0 4mm 0; letter-spacing: 0.5px; }
-h3 { font-size: 8pt; text-transform: uppercase; color: #555; margin: 0 0 1mm 0; }
+{% block section_heading %}h3{% endblock %} { font-size: 8pt; text-transform: uppercase; color: #555; margin: 0 0 1mm 0; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; vertical-align: top; padding: 1.2mm 1.5mm; }
 table.grid th, table.grid td { border: 0.4pt solid #999; }
@@ -51,6 +51,7 @@ td.num, th.num { text-align: end; }
 </style>
 </head>
 <body>
+{% block document %}
 {% if letterhead.image %}<div class="letterhead-image"><img src="{{ letterhead.image }}" alt=""></div>
 {% else %}<div class="letterhead">
   <div>{% if letterhead.logo %}<img src="{{ letterhead.logo }}" alt="">{% endif %}<div><strong>{{ seller.name }}</strong></div></div>
@@ -58,5 +59,6 @@ td.num, th.num { text-align: end; }
 </div>{% endif %}
 <h1>{% block heading %}{% endblock %}</h1>
 {% block body %}{% endblock %}
+{% endblock %}
 </body>
 </html>

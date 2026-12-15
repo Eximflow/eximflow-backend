@@ -200,7 +200,7 @@ async def test_ac1_refund_held(client: httpx.AsyncClient, ws: Workspace) -> None
         "label": "Follow up the refund",
     }
     assert item["subject"]["type"] == "incentive_claim"
-    assert item["subject"]["href"] == "/payments/incentives"
+    assert item["subject"]["href"] == f"/payments/incentives?id={held}"
     assert item["subject"]["ref"].startswith("IGST refund on exports · ")
     assert item["explanation"] == (
         "IGST refund on exports of INR 18,450.00 on 4123456 is still unpaid 50 days after the "
