@@ -476,3 +476,69 @@ async def test_freight_bill_shares_replace_quote_until_cancelled(
     await move(foreign, "cancelled")
     assert (await read(first))["totals"]["freight"] == "50000.0000"
     assert "freight" in (await read(second))["missing"]
+
+
+async def test_allocated_bank_charges_count_once_alongside_freight(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    sid, _ = await import_with_lines(
+        client, ws, inr_line("84000", quantity="400", net_weight="400", gross_weight="410")
+    )
+    second, _ = await import_with_lines(client, ws, inr_line("20000"))
+    supplier = await make_party(client, ws, name="Synthetic Logistics", roles=["freight_forwarder"])
+    bills = "/api/v1/vendor-bills"
+    h = ws.headers()
+    response = await client.post(
+        bills,
+        headers=h,
+        json={
+            "kind": "service",
+            "supplier_id": supplier,
+            "supplier_bill_number": "SYN-FEES",
+            "currency": "INR",
+            "bill_date": T0.date().isoformat(),
+            "lines": [
+                {
+                    "cost_category": "freight",
+                    "description": "Freight",
+                    "amount": "15000",
+                    "allocations": [{"shipment_id": sid, "amount": "15000"}],
+                },
+                {
+                    "cost_category": "bank_charges",
+                    "description": "Transfer fees",
+                    "amount": "600",
+                    "allocations": [
+                        {"shipment_id": sid, "amount": "500"},
+                        {"shipment_id": second, "amount": "100"},
+                    ],
+                },
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    bill = response.json()["id"]
+    transition = f"{bills}/{bill}/transitions"
+
+    async def read(shipment: str) -> dict[str, Any]:
+        return await ok(await client.get(url(shipment, "quantity"), headers=h))
+
+    assert "bank" in (await read(sid))["missing"]
+    await ok(await client.post(transition, headers=h, json={"to": "approved"}))
+    data = await read(sid)
+    assert data == await read(sid)
+    assert data["totals"]["bank"] == "500.0000"
+    assert data["totals"]["freight"] == "15000.0000"
+    assert data["totals"]["landed_total"] == "99500.0000"
+    assert data["lines"][0]["landed_unit_cost"] == "248.7500"
+    assert "bank" not in data["missing"]
+    assert sorted(s["component"] for s in data["sources"] if s["id"] == bill) == ["bank", "freight"]
+    assert (await read(second))["totals"]["bank"] == "100.0000"
+    assert (await client.get(url(sid), headers=other_ws.headers())).status_code == 404
+    await ok(
+        await client.post(
+            transition, headers=h, json={"to": "cancelled", "reason": "Synthetic reversal"}
+        )
+    )
+    assert "bank" in (await read(sid))["missing"]
+    assert (await read(second))["totals"]["bank"] == "0.0000"
