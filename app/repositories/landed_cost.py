@@ -35,6 +35,9 @@ CHOSEN_QUOTE_STATUSES = (
 )
 
 
+type BillShares = list[tuple[uuid.UUID, Decimal, str, date]]
+
+
 class LandedCostRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -82,17 +85,22 @@ class LandedCostRepository:
         )
         return list((await self.db.execute(stmt)).scalars().all())
 
-    async def billed_freight(
+    async def billed_freight_and_bank(
         self, shipment_id: uuid.UUID
-    ) -> builtins.list[tuple[uuid.UUID, Decimal, str, date]]:
-        """Direct freight shares only. Keep one amount per bill before currency conversion."""
+    ) -> tuple[BillShares, BillShares]:
+        """Group direct allocations once per bill and cost category before converting."""
         shares = await ShipmentCostsRepository(self.db).billed_services(shipment_id, None)
-        totals: dict[tuple[uuid.UUID, str, date], Decimal] = {}
+        totals: dict[tuple[str, uuid.UUID, str, date], Decimal] = {}
         for share in shares:
-            if share.cost_category == "freight":
-                key = (share.bill_id, share.currency, share.bill_date)
+            if share.cost_category in {"freight", "bank_charges"}:
+                key = (share.cost_category, share.bill_id, share.currency, share.bill_date)
                 totals[key] = totals.get(key, Decimal(0)) + share.amount
-        return [(bid, amount, cur, day) for (bid, cur, day), amount in totals.items()]
+        freight: BillShares = []
+        bank: BillShares = []
+        for (category, bid, cur, day), amount in totals.items():
+            target = freight if category == "freight" else bank
+            target.append((bid, amount, cur, day))
+        return freight, bank
 
     async def chosen_quote(self, shipment_id: uuid.UUID) -> FreightQuote | None:
         """The freight quote chosen for the shipment; the latest changed when several are."""

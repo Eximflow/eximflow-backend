@@ -11,8 +11,7 @@ currency once, and spreads the shipment-level costs over the lines (`landed_cost
 - freight: approved freight allocations, otherwise the chosen quote (ADR 0283 §6);
 - insurance: the declaration's `data.insurance` (else zero, `missing: insurance`);
 - broker and port: the customs job's charges, by description (port, terminal, THC, wharf: port);
-- bank and other: none in v1 (`missing: bank`); `extra_cost_sources` is where shipment costs
-  (E09) add theirs.
+- bank: direct bank charge allocations on counted service bills, at the bill date.
 
 Every other amount is converted with the newest recorded rate within 30 days of its date
 (`fx_convert`); an amount without a rate is listed in `unconverted` and left out of the totals.
@@ -106,7 +105,7 @@ class CostItem:
 
 
 def extra_cost_sources() -> list[CostItem]:
-    """Extension point for more cost records (bank charges, other costs; E09 shipment costs).
+    """Extension point for other costs beyond direct allocations.
     None in v1."""
     return []
 
@@ -187,7 +186,7 @@ class LandedCostService:
                     )
                 )
 
-        freight = await self._repo.billed_freight(shipment.id)
+        freight, bank = await self._repo.billed_freight_and_bank(shipment.id)
         quote = None if freight else await self._repo.chosen_quote(shipment.id)
         destination_lines = False
         if freight:
@@ -247,7 +246,9 @@ class LandedCostService:
             )
 
         extra = extra_cost_sources()
-        if not any(i.component == "bank" for i in extra):
+        for bill_id, amount, currency, bill_date in bank:
+            items.append(CostItem("bank", "vendor_bill", bill_id, amount, currency, bill_date))
+        if not bank and not any(i.component == "bank" for i in extra):
             missing.append("bank")
         items.extend(extra)
 
