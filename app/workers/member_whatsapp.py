@@ -21,7 +21,6 @@ from app.db.session import SessionFactory
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.member_whatsapp.forwards import MEMBER_FORWARD_TASK, MemberForwardService
 from app.workers.celery_app import celery_app
-from app.workers.ingest import build_intake_service
 from app.workers.runner import run_async
 
 log = get_logger("worker.member_whatsapp")
@@ -70,6 +69,9 @@ def member_whatsapp_forward(
     if port is None:
         log.warning("member_forward_channel_off")
         return "skipped"
+    # Celery discovers this module while ingest itself is still importing.
+    from app.workers.ingest import build_intake_service
+
     service = MemberForwardService(
         SessionFactory,
         intake=build_intake_service(),
