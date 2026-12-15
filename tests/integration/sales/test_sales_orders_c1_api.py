@@ -378,3 +378,38 @@ async def test_required_documents_come_from_the_rule_packs(
     air = await ok(await client.get(url, params={"mode": "air"}, headers=ws.headers()))
     assert air["facts"]["transport_mode"] == "air"
     problem(await client.get(url, params={"mode": "teleport"}, headers=ws.headers()), 422)
+
+
+async def test_order_document_preview_includes_matching_buyer_rules(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    so = await confirmed_order(client, ws, m)
+    await ok(
+        await client.post(
+            f"/api/v1/parties/{m.customer}/document-requirements",
+            json={
+                "document_type_code": "COO",
+                "needed_by_stage": "docs",
+                "wording": "Buyer needs the original",
+                "conditions": {"transport_modes": ["sea"]},
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    for mode in ("sea", "air"):
+        data = await ok(
+            await client.get(f"{SO}/{so['id']}/requirements?mode={mode}", headers=ws.headers())
+        )
+        matching = [
+            doc
+            for doc in data["documents"]
+            if doc["document_type_code"] == "COO"
+            and any(reason["pack_code"] == "buyer" for reason in doc["reasons"])
+        ]
+        if mode == "sea":
+            [coo] = matching
+            assert any("Buyer needs the original" in note for note in coo["notes"])
+            assert coo["status"] == "missing"
+        else:
+            assert not matching

@@ -359,11 +359,15 @@ class RulePackService:
             )
         return "tenant", out
 
-    async def preview(self, facts: ShipmentFacts) -> RequiredDocumentsPreview:
+    async def preview(
+        self, facts: ShipmentFacts, *, buyer: PackSnapshot | None = None
+    ) -> RequiredDocumentsPreview:
         if facts.on_date is None:
             tenant = await TenantRepository(self._packs.db).get(self._ctx.tenant_id)
             facts = facts.model_copy(update={"on_date": tenant_today(tenant)})
         source, snapshots = await self.snapshots()
+        if buyer is not None:
+            snapshots = [*snapshots, buyer]
         return RequiredDocumentsPreview(
             source=source,
             packs=[
