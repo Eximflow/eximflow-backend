@@ -39,6 +39,8 @@ class ExportFilters(StrictModel):
     etd_to: date | None = None
     country: CountryCode | None = None
     category: Annotated[str, StringConstraints(max_length=16)] | None = None
+    hs_chapter: Annotated[str, StringConstraints(pattern=r"^[0-9]{2}$")] | None = None
+    hs_chapter_empty: bool | None = None
     is_dg: bool | None = None
     trade_direction: Annotated[str, StringConstraints(max_length=8)] | None = None
     created_from: AwareDatetime | None = None
