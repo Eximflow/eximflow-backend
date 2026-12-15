@@ -241,9 +241,20 @@ class CreditService:
 
     # ================================================================ exposure
 
-    async def exposure(self, party_id: uuid.UUID) -> ExposureRead:
+    async def exposure(
+        self, party_id: uuid.UUID, *, order_id: uuid.UUID | None = None
+    ) -> ExposureRead:
         party = await self._party(party_id)
-        return await self._compute(party, None)
+        order = None
+        if order_id is not None:
+            if Permission.TRADE_READ not in self._permissions:
+                raise PermissionDeniedError("You don't have permission to do that.")
+            order = await self._exposure.projectable_order(party_id, order_id)
+            if order is None:
+                raise NotFoundError(
+                    copy.ORDERS["sales_order_not_found"], context={"sales_order_id": str(order_id)}
+                )
+        return await self._compute(party, order)
 
     async def _compute(self, party: Party, order: SalesOrder | None) -> ExposureRead:
         tenant = await self._tenants.get(self._ctx.tenant_id)

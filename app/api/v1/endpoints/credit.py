@@ -156,11 +156,15 @@ async def delete_credit_limit(
     openapi_extra=SCREENS,
 )
 async def get_exposure(
-    party_id: uuid.UUID, service: CreditService = Depends(get_credit_service)
+    party_id: uuid.UUID,
+    order_id: uuid.UUID | None = None,
+    service: CreditService = Depends(get_credit_service),
 ) -> ExposureRead:
     """Open orders + shipped, not invoiced + unpaid invoices, across every entity, in the
-    workspace base currency; amounts without a rate within 30 days are listed apart."""
-    return await service.exposure(party_id)
+    workspace base currency; amounts without a rate within 30 days are listed apart. Supply order_id
+    for a read-only confirmation preview including one visible draft or PI-issued order for
+    this party. Unknown conversions cannot establish the projected total."""
+    return await service.exposure(party_id, order_id=order_id)
 
 
 @router.post(

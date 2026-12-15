@@ -115,7 +115,10 @@ async def test_credit_limits_crud_with_overlap_if_match_and_roles(
     )
     assert (await client.post(_limits(buyer), json=body, headers=sales)).status_code == 403
     assert (await client.get(_limits(buyer), headers=viewer)).status_code == 403
-    listed = await ok(await client.get(_limits(buyer), headers=sales))
+    response = await client.get(_limits(buyer), headers=sales)
+    assert response.status_code == 200
+    listed = response.json()
+    assert isinstance(listed, list)
     assert {x["id"] for x in listed} == {first["id"], insurer["id"]}
     url = f"{_limits(buyer)}/{first['id']}"
     assert (await client.patch(url, json={"amount": "1"}, headers=finance)).status_code == 428
@@ -388,3 +391,60 @@ async def test_missing_fx_hold_expires_when_confirmation_recheck_passes(
     for detail in (confirmed, reloaded):
         assert detail["status"] == "confirmed"
         assert detail["credit_hold"] is None
+
+
+@pytest.mark.parametrize(
+    ("amount", "status", "headroom"),
+    [("209999.99", "over_limit", "-0.0100"), ("210000", "within_limit", "0.0000")],
+)
+async def test_credit_projection_uses_confirmation_fx_without_mutating_draft(
+    client: httpx.AsyncClient, ws: Workspace, amount: str, status: str, headroom: str
+) -> None:
+    buyer, product = await customer(client, ws), await acetone(client, ws)
+    await _limit(client, ws, buyer, amount, currency="INR")
+    so = await sales_order(client, ws, buyer, product, qty="1000", price="2.5000")
+    url = f"{API}/parties/{buyer}/exposure"
+    projected = f"{url}?order_id={so['id']}"
+    missing = await ok(await client.get(projected, headers=ws.headers()))
+    assert missing["status"] == "unknown"
+    assert missing["order_amount"] is None
+    await _rate(client, ws, "84.0000")
+    preview = await ok(await client.get(projected, headers=ws.headers()))
+    assert preview["order_id"] == so["id"]
+    assert preview["total"] == preview["order_amount"] == "210000.0000"
+    assert (preview["status"], preview["headroom"]) == (status, headroom)
+    actual = await ok(await client.get(url, headers=ws.headers()))
+    assert actual["order_id"] is None
+    assert not actual["open_orders"]
+    detail = await ok(await client.get(f"{SO}/{so['id']}", headers=ws.headers()))
+    assert detail["version"] == so["version"]
+    assert detail["credit_hold"] is None
+
+
+async def test_credit_projection_requires_visible_draft_of_same_party(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    buyer, product = await customer(client, ws), await acetone(client, ws)
+    so = await sales_order(client, ws, buyer, product)
+    url = f"{API}/parties/{buyer}/exposure?order_id={so['id']}"
+    viewer, _ = await member_headers(client, ws, Role.VIEWER)
+    assert (await client.get(url, headers=viewer)).status_code == 403
+    second = await customer(client, ws)
+    assert (await client.get(url.replace(buyer, second), headers=ws.headers())).status_code == 404
+    foreign = await customer(client, other_ws)
+    assert (
+        await client.get(url.replace(buyer, foreign), headers=other_ws.headers())
+    ).status_code == 404
+    dxb = await dubai_entity(client, ws)
+    finance, member = await member_headers(client, ws, Role.FINANCE)
+    await ok(
+        await client.put(
+            f"{API}/workspace/members/{member}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=ws.headers(),
+        )
+    )
+    assert (await client.get(url, headers=finance)).status_code == 404
+    await _rate(client, ws)
+    assert (await transition(client, ws, f"{SO}/{so['id']}", "confirmed")).status_code == 200
+    assert (await client.get(url, headers=ws.headers())).status_code == 404
