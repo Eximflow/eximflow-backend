@@ -736,3 +736,69 @@ async def test_live_guarantee_expiry_is_scoped_and_removed_on_release(
         assert await fetch(client, finance, start, end, ["guarantee_expiry"]) == []
         bg.ok(await bg.move(client, ws, active, "released", reason="Original returned"))
         assert await fetch(client, ws.headers(), start, end) == []
+
+
+async def test_accepted_lc_maturity_is_scoped_and_removed_on_settlement(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    from tests.integration.customs import conftest as bank
+    from tests.integration.masters.support import dubai_entity, member_headers
+
+    h = ws.headers()
+    lc = await bank.create_lc(client, ws, draft_terms="60 DAYS SIGHT")
+    ship = await bank.make_shipment(client, ws)
+    draft = await bank.create_submission(
+        client,
+        ws,
+        await bank.bank(client, ws),
+        [ship["id"]],
+        route="lc",
+        lc_id=lc["id"],
+        tenor_days=60,
+    )
+    today = bank.today()
+    submitted = await bank.ok(
+        await bank.move(client, ws, draft, "submitted", date=today.isoformat())
+    )
+    maturity = today + timedelta(days=60)
+    start = datetime.combine(maturity, datetime.min.time(), UTC)
+    end = start + timedelta(days=1)
+    kinds = ["bank_maturity"]
+    assert await fetch(client, h, start, end, kinds) == []
+    accepted = await bank.ok(
+        await client.post(
+            f"{bank.BS_URL}/{submitted['id']}/acceptance",
+            json={"date": today.isoformat(), "maturity": maturity.isoformat()},
+            headers={**h, **bank.match(submitted["version"])},
+        )
+    )
+    events = await fetch(client, h, start, end, kinds)
+    [event] = events
+    assert event in await fetch(client, h, start, end)
+    assert event["id"] == f"bank_maturity:{accepted['id']}"
+    assert event["subject_type"] == "bank_submission"
+    assert event["subject_id"] == accepted["id"]
+    assert event["ref"] == accepted["ref"]
+    assert event["all_day"]
+    assert datetime.fromisoformat(event["at"]) == start
+    assert await fetch(client, h, start - timedelta(days=1), start, kinds) == []
+    assert await fetch(client, other_ws.headers(), start, end, kinds) == []
+    for role in (Role.VIEWER, Role.OPERATIONS):
+        restricted = await ws.add_member(role)
+        assert await fetch(client, restricted, start, end, kinds) == []
+        assert not of_kind(await fetch(client, restricted, start, end), "bank_maturity")
+    finance, member = await member_headers(client, ws, Role.FINANCE)
+    assert await fetch(client, finance, start, end, kinds) == events
+    dxb = await dubai_entity(client, ws)
+    await bank.ok(
+        await client.put(
+            f"{bank.API}/workspace/members/{member}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=h,
+        )
+    )
+    assert await fetch(client, finance, start, end, kinds) == []
+    await bank.ok(
+        await bank.move(client, ws, accepted, "settled", date=today.isoformat(), amount="45000.50")
+    )
+    assert await fetch(client, h, start, end, kinds) == []

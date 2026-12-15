@@ -130,6 +130,7 @@ async def test_every_cutoff_has_its_label(sub: str, label: str) -> None:
         ("etd", "ETD"),
         ("eta", "ETA"),
         ("guarantee_expiry", "Bank guarantee expiry"),
+        ("bank_maturity", "Bank submission maturity"),
         ("lc_expiry", "LC expiry"),
         ("lc_presentation", "LC last presentation day"),
         ("realisation_due", "Realisation due"),
@@ -174,6 +175,7 @@ async def test_finance_kinds_are_not_asked_for_without_finance_read() -> None:
     await service(source, Role.VIEWER).list(START, END)
     kinds = source.calls[0]["kinds"]
     assert "guarantee_expiry" not in kinds
+    assert "bank_maturity" not in kinds
     assert "payment_due" not in kinds
     assert "realisation_due" not in kinds
     assert "etd" in kinds

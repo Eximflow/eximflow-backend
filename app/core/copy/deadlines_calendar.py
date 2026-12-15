@@ -15,6 +15,7 @@ CALENDAR: Final[dict[str, str]] = {
     "etd": "ETD",
     "eta": "ETA",
     "guarantee_expiry": "Bank guarantee expiry",
+    "bank_maturity": "Bank submission maturity",
     "lc_expiry": "LC expiry",
     "lc_presentation": "LC last presentation day",
     "realisation_due": "Realisation due",
