@@ -460,3 +460,9 @@ def test_a_contact_without_email_or_phone_is_flagged_plainly() -> None:
     assert [(e.field, e.code, e.message) for e in row.errors] == [
         (F.EMAIL, "contact_unreachable", "Add an email, phone or WhatsApp number for this contact.")
     ]
+
+
+@pytest.mark.parametrize("domains", [[], ["rhein-chemie.example"]])
+def test_distinct_tax_ids_outweigh_name_and_domain(domains: list[str]) -> None:
+    new = candidate("Rhein Chemie Synthetic GmbH", tax=["DE987654321"], domains=domains)
+    assert find_party_duplicate(new, EXISTING) is None
