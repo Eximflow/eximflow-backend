@@ -353,3 +353,51 @@ async def test_pending_documents_grouped_csv_matches_the_report(
     assert len(rows) == group["count"]
     assert {row[0] for row in rows} == {group["label"]}
     assert all(len(row) == len(header) for row in rows)
+
+
+async def test_report_retention_bounds_downloads_even_if_cleanup_is_late(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace, storage: FakeStorage
+) -> None:
+    import uuid
+    from datetime import datetime, timedelta
+
+    from app.repositories.export import ExportRepository
+    from app.services.export_service import expire_export
+
+    job = await _export(client, ws.headers(), {"report": "pending-documents", "format": "csv"})
+    assert await run_export(ws, storage, job["id"]) == "ready"
+    path = f"{EXPORTS}/{job['id']}"
+    deadline = NOW + timedelta(days=7)
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    key = f"exports/{job['id']}.csv"
+    with clock.frozen_at(deadline - timedelta(seconds=1)):
+        result = await ok(await client.get(path, headers=ws.headers()))
+        assert result["status"] == "ready"
+        assert datetime.fromisoformat(result["expires_at"]) == deadline
+        assert datetime.fromisoformat(result["download_expires_at"]) == deadline
+        assert "?expires=1&" in result["download_url"]
+        assert await storage.get(ctx, key)
+        assert (await client.get(path, headers=other_ws.headers())).status_code == 404
+
+    # Reads must respect retention independently of the timer and leave its object for cleanup.
+    for offset in (0, 1):
+        with clock.frozen_at(deadline + timedelta(seconds=offset)):
+            result = await ok(await client.get(path, headers=ws.headers()))
+            assert result["status"] == "expired"
+            assert result["download_url"] is result["download_expires_at"] is None
+            history = await ok(await client.get(EXPORTS, headers=ws.headers()))
+            assert [(r["id"], r["status"]) for r in history["items"]] == [(job["id"], "expired")]
+            assert (await client.get(path, headers=other_ws.headers())).status_code == 404
+            assert await storage.list_keys(ctx, "exports/") == [key]
+
+    with clock.frozen_at(deadline + timedelta(seconds=2)):
+        for _ in range(2):
+            async with tenant_session(ctx, ws.sessions) as session:
+                status = await expire_export(
+                    ctx, ExportRepository(session), storage, uuid.UUID(job["id"])
+                )
+                assert status == "expired"
+        assert await storage.list_keys(ctx, "exports/") == []
+        result = await ok(await client.get(path, headers=ws.headers()))
+        assert result["status"] == "expired"
+        assert result["download_url"] is None

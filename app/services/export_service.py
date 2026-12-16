@@ -469,9 +469,17 @@ def _label(resource: ExportResource, report: str | None) -> str:
     return copy.EXPORT_RESOURCE_LABELS[resource.value]
 
 
-def _read(row: ExportJob, **extra: Any) -> ExportRead:
+def _read(row: ExportJob, now: datetime | None = None) -> ExportRead:
     read = ExportRead.model_validate(row)
-    return read.model_copy(update={"resource_label": _label(read.resource, row.report), **extra})
+    read.resource_label = _label(read.resource, row.report)
+    # Project expiry on reads without changing the ready row the cleanup timer still needs.
+    if (
+        read.status == ExportStatus.READY
+        and read.expires_at is not None
+        and read.expires_at <= (now or clock.now())
+    ):
+        read.status = ExportStatus.EXPIRED
+    return read
 
 
 def _hidden_columns(job: ExportJob, policy: AccessPolicy) -> builtins.list[str]:
@@ -686,8 +694,10 @@ class ExportService:
 
     async def get(self, export_id: uuid.UUID) -> ExportRead:
         job = await self._visible(export_id)
-        if job.status != ExportStatus.READY.value or job.storage_key is None:
-            return _read(job)
+        now = clock.now()
+        read = _read(job, now)
+        if read.status != ExportStatus.READY or job.storage_key is None:
+            return read
         hidden = _hidden_columns(job, self._policy)
         if hidden:
             raise PermissionDeniedError(
@@ -695,10 +705,17 @@ class ExportService:
                 details={"code": "costs_hidden", "columns": hidden},
             )
         ttl = self._settings.signed_url_ttl
+        if read.expires_at is not None:
+            # Object storage signs in whole seconds. Never round up past retention.
+            ttl = min(ttl, timedelta(seconds=int((read.expires_at - now).total_seconds())))
+            if not ttl:
+                return read
         url = await self._storage.signed_url(
             self._ctx, job.storage_key, ttl, download_name=job.file_name
         )
-        return _read(job, download_url=url, download_expires_at=clock.now() + ttl)
+        read.download_url = url
+        read.download_expires_at = now + ttl
+        return read
 
     async def list(self, *, cursor: str | None, limit: int | None) -> Page[ExportRead]:
         if self._ctx.actor_id is None:  # pragma: no cover - people list their exports
