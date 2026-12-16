@@ -108,6 +108,10 @@ def find_party_duplicate(candidate: PartyKey, existing: Sequence[PartyKey]) -> D
     for other in existing:
         if set(candidate.tax_ids) & set(other.tax_ids):
             return Duplicate(other, "tax_id")
+    # No tax ID matched. Keep distinct tax identities separate during review,
+    # just as onboarding consolidation does, even for a shared domain or name.
+    if candidate.tax_ids:
+        existing = [other for other in existing if not other.tax_ids]
     for other in existing:
         if set(candidate.domains) & set(other.domains):
             return Duplicate(other, "email_domain")

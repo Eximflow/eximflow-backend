@@ -650,3 +650,26 @@ async def test_bank_values_masked_without_reveal(client: httpx.AsyncClient, ws: 
     )
     assert stored
     assert all("DE89" not in str(row) and "0532013000" not in str(row) for row in stored)
+
+
+async def test_bulk_accept_keeps_distinct_tax_ids_separate(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    batch, _ = await make_batch(ws, files=())
+    ids = [
+        await add_proposal(
+            ws,
+            batch,
+            ProposalKind.PARTY,
+            {**PARTY, "legal_name": f"Northwind Synthetic {i} GmbH", "tax_id": f"DE12345678{i}"},
+        )
+        for i in range(2)
+    ]
+    response = await client.post(
+        f"{API}/{batch}/proposals/decide",
+        json={"decision": "accept", "ids": [str(i) for i in ids]},
+        headers=ws.headers(),
+    )
+    assert response.status_code == 200, response.text
+    assert [row["status"] for row in response.json()["results"]] == ["created", "created"]
+    assert len({(await load(ws, i)).created_record_id for i in ids}) == 2
