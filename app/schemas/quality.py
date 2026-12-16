@@ -390,6 +390,12 @@ class ResultIn(StrictModel):
     # A person checked a value read by AI and keeps it as it is.
     confirmed: bool = False
 
+    @model_validator(mode="after")
+    def _remarks_require_result(self) -> Self:
+        if self.result is None and self.remarks:
+            raise ValueError("Enter a result or clear the remarks.")
+        return self
+
 
 Results = Annotated[list[ResultIn], Field(max_length=200)]
 
