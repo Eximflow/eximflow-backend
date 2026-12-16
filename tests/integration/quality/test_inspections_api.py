@@ -209,6 +209,15 @@ async def test_results_validation(client: httpx.AsyncClient, ws: Workspace) -> N
     water = next(x for x in unreadable["results"] if x["parameter"] == "Water")
     assert (water["outcome"], water["reason"]) == ("not_evaluated", "unreadable")
     assert unreadable["outcome"] == "incomplete"
+    # A remark without a measurement must not silently delete an existing result.
+    await patch_inspection(
+        client,
+        ws,
+        unreadable,
+        {"results": [result(s, "Water", None, remarks="Sample B")]},
+        status=422,
+    )
+    # The same version is still valid for an explicit removal.
     removed = await patch_inspection(
         client, ws, unreadable, {"results": [result(s, "Water", None)]}
     )
