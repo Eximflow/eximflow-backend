@@ -1643,3 +1643,8 @@ class ReimportRelief:
 
 
 # --- end #294
+
+
+def irm_rule_applies(scheme: RealisationScheme, has_remittance_scheme: bool) -> bool:
+    """A mapped IRM proves stage index 1 only when the pack has remittances and such a stage."""
+    return has_remittance_scheme and len(scheme.stages) >= 2

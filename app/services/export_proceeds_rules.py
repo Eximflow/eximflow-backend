@@ -30,6 +30,7 @@ from app.core.export_proceeds_constants import (
 )
 from app.core.payment_constants import OPEN_INVOICE_STATUSES, RealisationStatus
 from app.packs.base import CautionRule, RealisationRequestKind, RealisationScheme
+from app.packs.base import irm_rule_applies as irm_rule_applies
 from app.repositories.export_proceeds import InvoiceFact, RecordFact, RequestFact
 from app.schemas.realisation_request import (
     LIVE_REQUEST_STATUSES,
@@ -67,11 +68,6 @@ class Draft:
 
 
 # ------------------------------------------------------------------------------- steps
-
-
-def irm_rule_applies(scheme: RealisationScheme, has_remittance_scheme: bool) -> bool:
-    """A mapped IRM proves stage index 1 only when the pack has remittances and such a stage."""
-    return has_remittance_scheme and len(scheme.stages) >= 2
 
 
 def record_reach(
