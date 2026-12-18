@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 
-from app.core import copy
+from app.core import channel_hold, copy
 from app.core.approval_constants import RecipientClass
 from app.core.compose_constants import ESCALATION_LADDER, EscalationStep, FollowUpKind, Tone
 from app.core.constants import Channel
@@ -74,7 +74,8 @@ def choose_recipient(
 ) -> RecipientChoice | None:
     """Contact, channel and language from master data and CONFIRMED memory facts only."""
     confirmed = [f for f in facts if f.confirmed]
-    reachable = [c for c in contacts if any(c.address(ch) for ch in SENDABLE)]
+    sendable = tuple(ch for ch in SENDABLE if not channel_hold.blocked(ch))
+    reachable = [c for c in contacts if any(c.address(ch) for ch in sendable)]
     if not reachable:
         return None
     by_id = {c.id: c for c in reachable}
@@ -102,7 +103,7 @@ def choose_recipient(
         if (
             fact.kind == "preferred_channel"
             and fact.contact_id in (None, contact.id)
-            and fact.value in SENDABLE
+            and fact.value in sendable
             and contact.address(fact.value)
         ):
             channel = Channel(fact.value)
@@ -110,7 +111,7 @@ def choose_recipient(
             break
     if (
         channel is None
-        and contact.preferred_channel in SENDABLE
+        and contact.preferred_channel in sendable
         and contact.address(contact.preferred_channel or "")
     ):
         channel = Channel(contact.preferred_channel)
@@ -121,7 +122,7 @@ def choose_recipient(
         )
     if (
         channel is None
-        and party.preferred_channel in SENDABLE
+        and party.preferred_channel in sendable
         and contact.address(party.preferred_channel or "")
     ):
         channel = Channel(party.preferred_channel)

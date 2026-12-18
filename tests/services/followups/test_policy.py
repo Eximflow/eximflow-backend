@@ -43,6 +43,7 @@ def test_primary_contact_and_email_by_default() -> None:
     assert any("main contact" in r for r in choice.reasons)
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 def test_confirmed_memory_picks_contact_and_channel() -> None:
     facts = [
         MemoryFact("preferred_contact", str(RAVI.id), "Ravi handles our bookings", True),
@@ -74,6 +75,7 @@ def test_memory_channel_needs_an_address_for_it() -> None:
     assert choice.channel is Channel.EMAIL
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 def test_contact_then_party_preferred_channel() -> None:
     whatsapp_fan = ContactView(
         id=uuid.uuid4(),
@@ -90,6 +92,7 @@ def test_contact_then_party_preferred_channel() -> None:
     assert any("P prefers whatsapp" in r for r in choice.reasons)
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 def test_whatsapp_only_contact() -> None:
     only = ContactView(id=uuid.uuid4(), name="Only WA", whatsapp="+971500000000")
     choice = choose_recipient(PARTY, [only, NOBODY], [])
@@ -233,3 +236,20 @@ async def test_memory_sources() -> None:
     assert await NoMemoryFacts().confirmed_facts(pid) == ()
     assert await StaticMemoryFacts({pid: [fact]}).confirmed_facts(pid) == (fact,)
     assert await StaticMemoryFacts({}).confirmed_facts(pid) == ()
+
+
+def test_hold_excludes_whatsapp_from_followups_and_reminders() -> None:
+    from dataclasses import replace
+
+    from app.models.party import Contact
+    from app.services.payments_support import message_contact
+
+    preferred = replace(RAVI, preferred_channel="whatsapp")
+    choice = choose_recipient(PARTY, [preferred], [])
+    assert choice is not None
+    assert choice.channel == Channel.EMAIL
+    assert choose_recipient(PARTY, [replace(preferred, email=None)], []) is None
+    contact = Contact(name=RAVI.name, whatsapp=RAVI.whatsapp, preferred_channel="whatsapp")
+    assert message_contact([contact]) is None
+    contact.email = RAVI.email
+    assert message_contact([contact]) == (contact, Channel.EMAIL)

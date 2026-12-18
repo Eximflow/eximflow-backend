@@ -23,9 +23,7 @@ AI_FEATURE_DESCRIPTIONS.update(
         ),
     }
 )
-AI_FEATURE_MANUAL.update(
-    {"external_agents": "Use the web app or email the same party."}
-)
+AI_FEATURE_MANUAL.update({"external_agents": "Use the web app or email the same party."})
 ACTION_LABELS.update(
     {
         "submit_booking_request": "Send a booking request to the carrier",
