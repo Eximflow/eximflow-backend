@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
-from app.core import copy
+from app.core import channel_hold, copy
 from app.core.constants import Channel
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.logging import get_logger
@@ -356,12 +356,13 @@ def pattern_read(p: PaymentPattern) -> PatternRead:
 def message_contact(contacts: Sequence[Contact]) -> tuple[Contact, Channel] | None:
     """The contact a message goes to (primary first) and the channel they can be reached on."""
     for contact in contacts:
+        whatsapp = contact.whatsapp if not channel_hold.blocked(Channel.WHATSAPP) else None
         prefers_whatsapp = contact.preferred_channel == Channel.WHATSAPP.value
-        if prefers_whatsapp and contact.whatsapp:
+        if prefers_whatsapp and whatsapp:
             return contact, Channel.WHATSAPP
         if contact.email:
             return contact, Channel.EMAIL
-        if contact.whatsapp:
+        if whatsapp:
             return contact, Channel.WHATSAPP
     return None
 
