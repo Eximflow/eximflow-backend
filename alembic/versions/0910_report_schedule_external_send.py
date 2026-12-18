@@ -1,7 +1,7 @@
 """report schedule runs to outside recipients: the REPORT_EXPORT document type and the run's file
 
 Revision ID: 0910
-Revises: 0909
+Revises: 0918
 Create Date: 2026-12-12
 
 Written by hand (ticket #891, ADR 0393 "Outside recipients", ADR 0076 amendment 3).
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0910"
-down_revision: str | None = "0909"
+down_revision: str | None = "0918"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
