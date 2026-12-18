@@ -32,7 +32,7 @@ AI_FEATURE_NAMES: Final[dict[str, str]] = {
 
 AI_FEATURE_DESCRIPTIONS: Final[dict[str, str]] = {
     "all": "Every AI feature in this workspace.",
-    "smart_inbox": "Sorts incoming email and WhatsApp, links it to records and reads enquiries.",
+    "smart_inbox": "Sorts incoming email, links it to records and reads enquiries.",
     "document_reading": "Reads uploaded documents and fills in their key fields.",
     "document_check": "Explains name and address differences and drafts correction requests.",
     "document_drafting": "Suggests a template and LC wording when you ask for help drafting.",
@@ -167,7 +167,7 @@ AI_USAGE_METER_NAMES: Final[dict[str, str]] = {
 
 AI_USAGE_METER_DESCRIPTIONS: Final[dict[str, str]] = {
     "document_pages_read": "Each page of a document the AI read into fields.",
-    "messages_analysed": "Each email or WhatsApp message the Smart inbox analysed.",
+    "messages_analysed": "Each email the Smart inbox analysed.",
     "ai_drafts": "Each form filled or message written by AI for a person to check.",
     "autonomous_actions": "Each action sent automatically under a policy you set.",
     "assistant_questions": "Each answer Purser gave.",

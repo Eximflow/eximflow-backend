@@ -24,7 +24,7 @@ AI_FEATURE_DESCRIPTIONS.update(
     }
 )
 AI_FEATURE_MANUAL.update(
-    {"external_agents": "Use the web app, or email or WhatsApp the same party."}
+    {"external_agents": "Use the web app or email the same party."}
 )
 ACTION_LABELS.update(
     {
