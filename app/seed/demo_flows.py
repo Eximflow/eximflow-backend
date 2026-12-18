@@ -1,5 +1,5 @@
 """The parts of the Meridian demo that come from outside the company or from the AI workflows
-(ADR 0064): inbound email and WhatsApp through the Smart inbox, the EXP-0409 BL draft read by
+(ADR 0064): inbound email through the Smart inbox, the EXP-0409 BL draft read by
 Document reading and checked by Document check, generated documents, collections reminders,
 freight quotes, a follow-up near its deadline, automation policies, memory and carrier tracking.
 
@@ -486,7 +486,7 @@ class DemoFlows:
         )
         self.s.bump("threads")
 
-        # 7. A WhatsApp status question from Busan Textile.
+        # 7. An email status question from Busan Textile.
         self.ai.push(
             "intake_classify",
             classification(
@@ -496,13 +496,12 @@ class DemoFlows:
             ),
         )  # fmt: skip
         await self.receive(
-            "wa-busan",
+            "eta-busan",
             "Hi, can you share the latest ETA of EXP-0394? Our warehouse needs to plan.",
-            sender="+821055501234",
-            subject=None,
+            sender=_email("busan", "minjun"),
+            subject="ETA of EXP-0394",
             sent_at=now - timedelta(minutes=40),
-            thread="wa-busan",
-            channel=ThreadChannel.WHATSAPP,
+            thread="eta-busan",
         )
         self.s.bump("threads")
         assert bl.message_id is not None
@@ -675,8 +674,8 @@ class DemoFlows:
         ravi = next(c for c in self.s.contacts["bluewave"] if c["name"] == "Ravi Kumar")
         items = [
             ("bluewave", MemoryKind.PREFERENCE,
-             "Ravi at BlueWave answers faster on WhatsApp than by email.",
-             {"field": "preferred_channel", "value": "whatsapp", "contact_id": ravi["id"]},
+             "Ravi at BlueWave prefers email.",
+             {"field": "preferred_channel", "value": "email", "contact_id": ravi["id"]},
              True),
             ("rhein", MemoryKind.FACT,
              "Rhein Chemie wants the 8-digit HS code (29141100) on every BL and invoice.",
