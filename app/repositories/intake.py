@@ -459,7 +459,13 @@ class IntakeLookupRepository(BaseRepository[Party]):
     # ------------------------------------------------------------ messages
 
     async def later_inbound(
-        self, thread_id: uuid.UUID, after: datetime, *, with_attachments: bool
+        self,
+        thread_id: uuid.UUID,
+        after: datetime,
+        *,
+        with_attachments: bool,
+        sent_after: datetime | None = None,
+        candidate_id: uuid.UUID | None = None,
     ) -> Message | None:
         """The first inbound message in the thread created after `after`."""
         conditions = [
@@ -467,8 +473,22 @@ class IntakeLookupRepository(BaseRepository[Party]):
             Message.direction == MessageDirection.INBOUND.value,
             Message.created_at > after,
         ]
+        # Older mail can arrive during a backfill. Creation order alone is insufficient.
+        if sent_after is not None:
+            conditions.append(or_(Message.sent_at.is_(None), Message.sent_at >= sent_after))
+        if candidate_id is not None:
+            conditions.append(Message.id == candidate_id)
         if with_attachments:
-            conditions.append(Message.attachment_count > 0)
+            conditions.append(
+                select(MessageAttachment.id)
+                .where(
+                    MessageAttachment.message_id == Message.id,
+                    MessageAttachment.thread_id == thread_id,
+                    MessageAttachment.risk_reason.is_(None),
+                    MessageAttachment.storage_key.is_not(None),
+                )
+                .exists()
+            )
         stmt = select(Message).where(and_(*conditions)).order_by(Message.created_at).limit(1)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 

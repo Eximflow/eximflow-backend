@@ -36,7 +36,7 @@ from typing import Final
 
 from app.clients.owner_whatsapp.base import InboundEvent, OwnerWhatsApp, OwnerWhatsAppError
 from app.clients.queue.base import TaskQueue
-from app.core import clock, tenancy
+from app.core import channel_hold, clock, tenancy
 from app.core.ai_features import AIFeature, AIMode
 from app.core.constants import ActorType, TaskQueueName
 from app.core.intake_constants import INTAKE_TASK
@@ -255,6 +255,8 @@ class MemberForwardService:
         self._queue = queue
 
     async def receive(self, event: InboundEvent) -> ForwardOutcome:
+        if channel_hold.blocked("whatsapp"):
+            return ForwardOutcome(stored=False, refusal=ForwardRefusal.NOT_ALLOWED)
         masked = mask_number(event.from_number)
         if not is_message(event):
             return _refused(ForwardRefusal.UNSUPPORTED, masked, event)

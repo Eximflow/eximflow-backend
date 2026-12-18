@@ -35,7 +35,7 @@ from app.clients.channels.base import MessagingSender as ActionSender
 from app.clients.channels.base import SendError
 from app.clients.messaging.base import MessagingError, MessagingSender, OutboundMessage
 from app.clients.ratelimit.base import RateLimiter, RateLimiterUnavailableError
-from app.core import clock, copy
+from app.core import channel_hold, clock, copy
 from app.core.access_policy import cost_documents_visible
 from app.core.approval_constants import MESSAGE_OUTBOX_KIND, RecipientClass
 from app.core.autonomy import classify_recipient
@@ -53,6 +53,7 @@ from app.repositories.records import MemberDirectory
 from app.repositories.reliability import OutboxRepository
 from app.services import ai_usage_emitters as emit
 from app.services.ai_usage_service import UsageMeter
+from app.services.approval_guards import message_block_reason
 from app.services.approval_service import contact_address, link_domains
 from app.services.notification_delivery import is_member_email, recipient_problem
 from app.services.outbox_handlers import (
@@ -221,6 +222,12 @@ class OutboxDispatcher:
             report.claimed = len(items)
             for item in items:
                 prepared: _Ready | _ReadyAction | None
+                if channel_hold.blocked("whatsapp") and item.kind in (
+                    "whatsapp.send",
+                    "owner_whatsapp.send",
+                ):
+                    await self._fail(ctx, repos, item, "channel_disabled", report)
+                    continue
                 if is_member_email(item):
                     # No approval to lean on: re-check the member right before sending.
                     problem = await recipient_problem(repos, item)
@@ -349,6 +356,9 @@ class OutboxDispatcher:
             envelope = MessageEnvelope.model_validate(item.payload)
         except ValidationError:
             await self._fail(ctx, repos, item, "recipient_changed", report)
+            return None
+        if channel_hold.blocked(envelope.channel):
+            await self._fail(ctx, repos, item, "channel_disabled", report)
             return None
         party = await repos.parties.get_live(envelope.recipient.party_id)
         if party is None or not party.is_active:
@@ -508,6 +518,21 @@ class OutboxDispatcher:
     # ---------------------------------------------------------------- steps 2 + 3
 
     async def _deliver(self, ctx: TenantContext, ready: _Ready, report: DispatchReport) -> None:
+        if channel_hold.blocked(ready.envelope.channel):
+            await self._after_error(ctx, ready, "channel_disabled", retryable=False, report=report)
+            return
+        # Earlier deliveries in the batch may have taken time. Recheck just before send.
+        if ready.envelope.approval_id is not None:
+            async with self._scope(ctx) as repos:
+                approval = await repos.approvals.get(ready.envelope.approval_id)
+                blocked = (
+                    "thread_held"
+                    if approval is None
+                    else await message_block_reason(ctx, repos, approval)
+                )
+            if blocked:
+                await self._after_error(ctx, ready, blocked, retryable=False, report=report)
+                return
         try:
             receipt = await self._sender.send(ready.message, idempotency_key=ready.idempotency_key)
         except MessagingError as exc:

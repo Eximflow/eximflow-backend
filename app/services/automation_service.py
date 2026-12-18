@@ -34,6 +34,7 @@ from app.core.autonomy_gates import (
 )
 from app.core.constants import AuditAction
 from app.core.exceptions import BadRequestError
+from app.core.http import ensure_version
 from app.core.shadow_metrics import empty_agreement
 from app.core.tenancy import TenantContext
 from app.models.approval import AutonomyPolicy
@@ -97,7 +98,9 @@ class AutomationService:
             for key in AutomationKey
         ]
 
-    async def put_policy(self, key: AutomationKey, body: PolicyWrite) -> PolicyRead:
+    async def put_policy(
+        self, key: AutomationKey, body: PolicyWrite, *, expected_version: int | None = None
+    ) -> PolicyRead:
         if body.action_type not in AUTOMATION_ACTIONS[key]:
             raise BadRequestError(
                 copy.APPROVAL_ERRORS["action_not_in_automation"].format(
@@ -119,6 +122,8 @@ class AutomationService:
             recipient_class=body.recipient_class.value,
             actor_id=self._ctx.actor_id,
         )
+        if expected_version is not None:
+            ensure_version(expected_version, policy.version)
         max_auto = await self._check_gate(key, body, policy)
         conditions = body.conditions.to_json()
         before = {

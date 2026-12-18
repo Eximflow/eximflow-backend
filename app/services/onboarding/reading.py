@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from app.ai.drafts.checks import (
@@ -167,6 +167,17 @@ def _check(
     quotes = tuple(q for q in quotes if not has_bank_details(q[0]))
     if not quotes:
         return None
+    # Once the name itself is grounded, retain exact cross-references as
+    # supporting evidence. They cannot establish a legal name on their own.
+    if vision and name == "legal_name":
+        refs = tuple(
+            (e.quote, ref_page(e.source_ref))
+            for e in f.evidence
+            if e.source_ref in source
+            and " ".join(e.quote.casefold().split())
+            in {"same as buyer", "consignee same as buyer", "notify party same as buyer"}
+        )
+        quotes = tuple(dict.fromkeys(quotes + refs))
     parser = PARSERS[name]
     value = parse_value(parser, f.value)
     if value is None and parser is Parser.COUNTRY:
@@ -250,6 +261,107 @@ def _product(group: _Group) -> RawProposal:
     )
 
 
+def _resolve_buyer(rows: list[RawProposal], pages: Mapping[str, str]) -> list[RawProposal]:
+    """Only an explicit, unambiguous reference within one verified text page."""
+    if len(pages) != 1:
+        return rows
+    buyers = [
+        r for r in rows if r.kind == ProposalKind.PARTY and r.values.get("roles") == "customer"
+    ]
+    if len(buyers) != 1 or not buyers[0].values.get("country"):
+        return rows
+    buyer = buyers[0]
+    lines = [line.strip().casefold() for line in next(iter(pages.values())).splitlines()]
+    name = buyer.values["legal_name"]
+    if lines.count("buyer") != 1 or lines[lines.index("buyer") + 1 :][:1] != [name.casefold()]:
+        return rows
+    roles = ["customer"]
+    evidence = list(buyer.evidence)
+    scores = dict(buyer.field_confidence)
+    kept = []
+    for r in rows:
+        role = r.values.get("roles", "")
+        label = role.replace("_", " ")
+        if (
+            r.kind == ProposalKind.PARTY
+            and role in ("consignee", "notify_party")
+            and set(r.values) == {"legal_name", "roles"}
+            and r.values["legal_name"] == name
+            and lines.count(label) == 1
+            and lines[lines.index(label) + 1 :][:1] == ["same as buyer"]
+            and any(
+                e.field == "roles"
+                and e.quote.casefold().split() == [*label.split(), "same", "as", "buyer"]
+                for e in r.evidence
+            )
+        ):
+            if role not in roles:
+                roles.append(role)
+            evidence.extend(e for e in r.evidence if e.field == "roles")
+            scores["roles"] = min(scores["roles"], *r.field_confidence.values())
+        else:
+            kept.append(r)
+    if len(roles) > 1:
+        kept[kept.index(buyer)] = replace(
+            buyer,
+            values={**buyer.values, "roles": ", ".join(roles)},
+            evidence=tuple(evidence),
+            field_confidence=scores,
+        )
+    return kept
+
+
+def _merge_scan_parties(rows: list[RawProposal]) -> list[RawProposal]:
+    """Fold exact repeated names only when one complete identity anchors the scan."""
+    result = list(rows)
+    for name in {r.values.get("legal_name") for r in rows if r.kind == ProposalKind.PARTY}:
+        if not name:
+            continue
+        matches = [
+            r for r in rows if r.kind == ProposalKind.PARTY and r.values.get("legal_name") == name
+        ]
+        anchors = [r for r in matches if r.values.get("country")]
+        if len(matches) < 2 or not anchors:
+            continue
+        anchor = anchors[0]
+        if anchor.values.get("roles") != "customer":
+            continue
+        # A shared name alone is not proof that two scan entries are the same party.
+        if any(
+            not any(
+                (e.field == "legal_name" and e.quote.casefold().startswith("buyer\n"))
+                or " ".join(e.quote.casefold().split())
+                in {"same as buyer", "consignee same as buyer", "notify party same as buyer"}
+                for e in r.evidence
+            )
+            for r in matches
+            if r is not anchor
+        ):
+            continue
+        if any(
+            v != anchor.values.get(k) for r in matches for k, v in r.values.items() if k != "roles"
+        ):
+            continue
+        roles = list(dict.fromkeys(r.values["roles"] for r in matches if r.values.get("roles")))
+        values = dict(anchor.values)
+        scores = dict(anchor.field_confidence)
+        if roles:
+            values["roles"] = ", ".join(roles)
+            scores["roles"] = min(
+                r.field_confidence.get("roles", 0.0) for r in matches if r.values.get("roles")
+            )
+        combined = replace(
+            anchor,
+            values=values,
+            field_confidence=scores,
+            evidence=tuple(e for r in matches for e in r.evidence),
+        )
+        index = result.index(matches[0])
+        result = [r for r in result if r not in matches]
+        result.insert(index, combined)
+    return result
+
+
 def assemble(
     draft: FormDraft,
     *,
@@ -296,6 +408,10 @@ def assemble(
         if key not in registrations:
             registrations.add(key)
             proposals.append(reg)
+    if vision and blocks and len(blocks) == 1:
+        proposals = _merge_scan_parties(proposals)
+    if not vision and blocks:
+        proposals = _resolve_buyer(proposals, blocks)
     proposals.extend(_product(g) for _, g in sorted(products.items()) if "name" in g.fields)
     facts = FileFacts(
         doc_type=document.get("type"),

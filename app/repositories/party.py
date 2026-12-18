@@ -7,6 +7,7 @@ import uuid
 from sqlalchemy import ColumnElement, Subquery, case, func, or_, select
 
 from app.models.party import Contact, Party, PartyAddress
+from app.packs.base import normalize_tax_id
 from app.repositories.base import BaseRepository
 
 
@@ -57,6 +58,7 @@ class PartyRepository(BaseRepository[Party]):
                 or_(
                     Party.legal_name.ilike(pattern),
                     Party.display_name.ilike(pattern),
+                    Party.tax_ids.contains([{"value": normalize_tax_id(q)}]),
                     func.similarity(Party.legal_name, q) > 0.3,
                 )
             )

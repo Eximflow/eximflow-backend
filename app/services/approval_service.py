@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from app.core import clock, copy, metrics
+from app.core import channel_hold, clock, copy, metrics
 from app.core.access_constants import RISK_LARGE_PAYMENT
 from app.core.access_policy import (
     AccessPolicy,
@@ -77,6 +77,8 @@ from app.core.shadow import ShadowJob
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.approval import Approval, AutonomyPolicy, Feedback
+from app.models.company import ApprovalLimitSettings
+from app.models.membership import Membership
 from app.models.party import Contact, Party
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
@@ -112,7 +114,7 @@ from app.services.automation_readiness_service import (
 )
 from app.services.invoice_tax.send_gate import CODE as E_INVOICE_REFERENCE_MISSING
 from app.services.invoice_tax.send_gate import EInvoiceSendGate
-from app.services.payee_checks import payee_risk_flags
+from app.services.payee_checks import PAYEE_RISK_LABELS, payee_risk_flags
 from app.services.shadow.sink import ShadowSink
 from app.services.subject_access import SubjectAccess
 
@@ -226,6 +228,7 @@ class ApprovalService:
         shadow: ShadowSink | None = None,
         shadow_job: ShadowJob | None = None,
         policy: AccessPolicy | None = None,
+        reviewer: CurrentUser | None = None,
         gate_evidence: GateEvidenceSource | None = None,
     ) -> None:
         self._ctx = ctx
@@ -241,6 +244,7 @@ class ApprovalService:
         # The reader's field policy (ADR 0145): amounts that are costs are hidden from roles
         # that can't see them. None: system callers, which see everything.
         self._policy = policy
+        self._reviewer = reviewer
         self._settings = settings or ApprovalSettings()
         self._prices: PriceFactsSource = prices or NoPriceFacts()
         # Module conditions checked before a person's approval is accepted (finalize document:
@@ -251,6 +255,7 @@ class ApprovalService:
     # ================================================================ propose
 
     async def propose(self, data: ProposalCreate) -> ProposalOutcome:
+        channel_hold.require_available(data.channel)
         if data.dedupe_key is not None and self._shadow is None:
             existing = await self._r.approvals.by_dedupe_key(data.dedupe_key)
             if existing is not None:
@@ -626,6 +631,7 @@ class ApprovalService:
             await self._check_allow_similar_gate(approval)
         await self._guards.check(self._ctx, self._r, approval)
 
+        channel_hold.require_available(approval.channel)
         final, diff = self._apply_edits(approval, request)
         if spec.sends_message:
             await self._check_attachments(final, actor)
@@ -811,6 +817,7 @@ class ApprovalService:
         needs `confirm_first_contact`; the outbound scanner runs as for any draft and every
         finding refuses the send (edit it first). The outbox item waits for the undo window, or
         until `send_at`; the dispatcher re-checks recipients and content when it sends."""
+        channel_hold.require_available(data.channel)
         if data.dedupe_key is not None:
             existing = await self._r.approvals.by_dedupe_key(data.dedupe_key)
             if existing is not None and existing.outbox_item_id is not None:
@@ -1030,6 +1037,16 @@ class ApprovalService:
         their own, the member's role limit from the approval-limit settings applies (SET-08);
         payments at or over the workspace's payment threshold need an owner."""
         limits = await ApprovalLimitSettingsRepository(self._r.session).current()
+        membership = await self._r.memberships.get(actor.membership_id)
+        self._validate_limit(approval, actor, limits, membership)
+
+    @staticmethod
+    def _validate_limit(
+        approval: Approval,
+        actor: CurrentUser,
+        limits: ApprovalLimitSettings | None,
+        membership: Membership | None,
+    ) -> None:
         if (
             approval.action_type == ActionType.MOVE_MONEY.value
             and limits is not None
@@ -1045,7 +1062,6 @@ class ApprovalService:
                     f"{limits.payment_threshold_amount:,.2f}"
                 )
             )
-        membership = await self._r.memberships.get(actor.membership_id)
         limit = membership.approval_limit_amount if membership else None
         currency = membership.approval_limit_currency if membership else None
         if limit is None and limits is not None and actor.role is not Role.OWNER:
@@ -1448,7 +1464,31 @@ class ApprovalService:
         party_ids = {a.recipient_party_id for a in approvals if a.recipient_party_id}
         contact_ids = {c for a in approvals for c in a.recipient_contact_ids}
         parties, contacts = await self._r.approvals.recipient_names(party_ids, contact_ids)
-        return [self._visible(to_read(a, parties, contacts)) for a in approvals]
+        deliveries = await self._r.outbox.delivery_states(
+            {a.outbox_item_id for a in approvals if a.outbox_item_id}
+        )
+        reviewer = self._reviewer
+        limits = membership = None
+        if reviewer and any(
+            action_spec(ActionType(a.action_type)).affects_money for a in approvals
+        ):
+            limits = await ApprovalLimitSettingsRepository(self._r.session).current()
+            membership = await self._r.memberships.get(reviewer.membership_id)
+        result = []
+        for approval in approvals:
+            row = to_read(approval, parties, contacts)
+            if reviewer and action_spec(row.action_type).affects_money:
+                try:
+                    self._validate_limit(approval, reviewer, limits, membership)
+                    row.within_reviewer_limit = True
+                except PermissionDeniedError:
+                    row.within_reviewer_limit = False
+            if approval.outbox_item_id:
+                row.outbox_status, row.outbox_not_before = deliveries.get(
+                    approval.outbox_item_id, (None, None)
+                )
+            result.append(self._visible(row))
+        return result
 
     def _visible(self, read: ApprovalRead) -> ApprovalRead:
         if (
@@ -1689,7 +1729,10 @@ def to_read(
         reasoning=approval.reasoning,
         confidence=approval.confidence,
         risk_flags=list(approval.risk_flags),
-        risk_labels=[copy.SCAN_FINDING_LABELS.get(f, f) for f in approval.risk_flags],
+        risk_labels=[
+            PAYEE_RISK_LABELS.get(f, copy.SCAN_FINDING_LABELS.get(f, f))
+            for f in approval.risk_flags
+        ],
         scan_findings=[
             FindingRead(
                 code=f["code"],

@@ -140,6 +140,13 @@ async def test_approval_date_and_one_preferred_supplier(
     assert (b["approved_on"], b["preferred"]) == ("2026-10-01", True)
     first = ok(await client.get(url, headers=ws.headers()))
     assert first["preferred"] is False
+    assert first["version"] == approved["version"] + 1
+    stale = await client.patch(
+        url,
+        json={"lead_time_days": 12, "preferred": True},
+        headers={**ws.headers(), **match(approved["version"])},
+    )
+    assert stale.status_code == 412
     # Suspending the preferred supplier clears the flag.
     suspended = ok(
         await client.patch(

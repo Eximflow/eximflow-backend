@@ -836,6 +836,13 @@ class OrderBase:
                 for ln in lines
             ],
             purchase_orders=refs,
+            ordered_line_ids=(
+                sorted(
+                    await self._r.purchase_order_lines.ordered_sales_lines([ln.id for ln in lines])
+                )
+                if self._sees(FieldClass.SUPPLIER, SensitiveResource.SALES_ORDER)
+                else None
+            ),
             proforma_document=await self._doc_ref(ComposeDocType.PI, sales_order_id=so.id),
         )
 

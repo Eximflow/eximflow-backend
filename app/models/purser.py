@@ -33,6 +33,9 @@ class PurserConversation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base)
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    # NULL covers unrestricted and legacy history. Never show it to restricted members.
+    entity_access: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid()), default=None)
+    access_key: Mapped[str | None] = mapped_column(String(64), default=None)
     title: Mapped[str | None] = mapped_column(String(200), default=None)
     status: Mapped[str] = mapped_column(String(16), default=ConversationStatus.ACTIVE)
     message_count: Mapped[int] = mapped_column(Integer, default=0)

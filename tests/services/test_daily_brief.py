@@ -36,6 +36,8 @@ from app.services.daily_brief_service import (
 )
 from tests.purser_support import make_router
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 CTX = TenantContext(
     tenant_id=uuid.UUID(int=41), actor_type=ActorType.HUMAN, actor_id=uuid.UUID(int=42)
 )

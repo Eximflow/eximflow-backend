@@ -101,6 +101,29 @@ class ReceivedRow:
 class OutboundMessageRepository(BaseRepository[OutboundMessage]):
     model = OutboundMessage
 
+    async def pending_lc(
+        self, lc_id: uuid.UUID, party_id: uuid.UUID, channel: str
+    ) -> builtins.list[OutboundMessage]:
+        from app.core.constants import OutboxStatus
+        from app.models.letter_of_credit import LetterOfCredit
+
+        await self.db.execute(
+            select(LetterOfCredit.id).where(LetterOfCredit.id == lc_id).with_for_update()
+        )
+        stmt = (
+            select(OutboundMessage)
+            .join(OutboxItem, OutboxItem.id == OutboundMessage.outbox_item_id)
+            .where(
+                OutboundMessage.subject_type == "letter_of_credit",
+                OutboundMessage.subject_id == lc_id,
+                OutboundMessage.party_id == party_id,
+                OutboundMessage.channel == channel,
+                OutboxItem.status.in_([OutboxStatus.PENDING.value, OutboxStatus.DISPATCHING.value]),
+            )
+            .order_by(OutboundMessage.created_at.desc(), OutboundMessage.id.desc())
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
     def _sent(
         self,
     ) -> Select[OutboundMessage, str, datetime | None, datetime | None, str | None]:

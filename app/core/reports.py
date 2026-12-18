@@ -205,7 +205,11 @@ def report_visibility(policy: AccessPolicy, report: Report) -> Visibility:
     COSTS columns come from (ADR 0145)."""
     resource = report.cost_resource
     return Visibility(
-        costs=field_visible(policy, FieldClass.COST, resource),
+        costs=field_visible(policy, FieldClass.COST, resource)
+        and (
+            report.key != ReportKey.FREIGHT
+            or field_visible(policy, FieldClass.COST, SensitiveResource.FREIGHT)
+        ),
         amounts=Permission.FINANCE_READ in policy.permissions,
         margins=field_visible(policy, FieldClass.MARGIN, resource),
         suppliers=field_visible(policy, FieldClass.SUPPLIER, resource),

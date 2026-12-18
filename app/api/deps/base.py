@@ -772,8 +772,13 @@ def get_product_catalog_service(
     )
 
 
-def get_price_history_service(db: AsyncSession = DB) -> PriceHistoryService:
-    return PriceHistoryService(ProductRepository(db), PriceHistoryRepository(db))
+def get_price_history_service(
+    db: AsyncSession = DB,
+    current: CurrentUser = Depends(get_current_user),
+) -> PriceHistoryService:
+    return PriceHistoryService(
+        ProductRepository(db), PriceHistoryRepository(db, current.user_id, current.tenant_id)
+    )
 
 
 # ---------------------------------------------------------------- record framework (ADR 0075)
@@ -1650,6 +1655,7 @@ def get_approval_service(
         ApprovalRepositories.on(db),
         settings=approval_settings(),
         appliers=appliers,
+        reviewer=current,
         policy=current.policy,
     )
 

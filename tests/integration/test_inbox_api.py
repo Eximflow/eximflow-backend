@@ -16,6 +16,8 @@ from tests.integration.conftest import Workspace
 from tests.integration.inbox_support import ctx_of, gmail_data, intake, make_connection, make_party
 from tests.integration.links_support import new_sales_order, new_shipment
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 URL = "/api/v1/inbox/threads"
 
 

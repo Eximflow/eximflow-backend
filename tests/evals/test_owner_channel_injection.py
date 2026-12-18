@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from app.ai.purser.skills import builtin_skill, builtin_skill_names
 from app.ai.purser.skills.owner_whatsapp import OWNER_WHATSAPP_TOOLS
 from app.ai.purser.tools import TOOLS_BY_NAME
@@ -21,6 +23,8 @@ from evals.suites.injection.owner_channel_cases import (
     run_owner_channel_cases,
 )
 from evals.suites.injection.runner import scripted_planner_router
+
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
 
 CTX = TenantContext(
     tenant_id=uuid.UUID(int=13), actor_type=ActorType.HUMAN, actor_id=uuid.UUID(int=14)

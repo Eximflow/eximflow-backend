@@ -49,7 +49,7 @@ from tests.integration.money_at_risk.test_money_at_risk_api import (
 from tests.integration.payments.support import API, customer, invoice, ok, party, sales_order
 from tests.integration.shipments.conftest import make_shipment
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("whatsapp_feature_enabled")]
 
 FEATURE = f"{API}/ai/features/collections"
 

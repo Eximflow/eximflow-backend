@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Response, status
 
 from app.api.deps.owner_channel import get_owner_channel_service
 from app.api.screens import screens
+from app.core import channel_hold
 from app.core.problem_codes import problems
 from app.core.problem_codes.owner_channel import (
     LINK_CODE_ATTEMPTS_EXCEEDED,
@@ -58,6 +59,7 @@ async def list_my_channels(service: Service) -> list[ChannelRead]:
     },
 )
 async def link_whatsapp(body: WhatsAppLinkCreate, service: Service) -> WhatsAppLinkStarted:
+    channel_hold.require_available("whatsapp")
     return await service.link(body)
 
 
@@ -78,6 +80,7 @@ async def link_whatsapp(body: WhatsAppLinkCreate, service: Service) -> WhatsAppL
     },
 )
 async def verify_whatsapp(body: WhatsAppVerify, service: Service) -> ChannelRead:
+    channel_hold.require_available("whatsapp")
     return await service.verify(body)
 
 
@@ -106,4 +109,5 @@ async def unlink_whatsapp(service: Service) -> Response:
 async def set_whatsapp_preferences(
     body: WhatsAppPreferencesUpdate, service: Service
 ) -> ChannelRead:
+    channel_hold.require_available("whatsapp")
     return await service.set_preferences(body)

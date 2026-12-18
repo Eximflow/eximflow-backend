@@ -94,6 +94,7 @@ class TenantService:
             full_name=user.full_name,
             role=current.role,
             permissions=sorted(current.permissions),
+            entity_ids=sorted(current.entity_ids) if current.entity_ids is not None else None,
             custom_role=(
                 CustomRoleRef(id=current.custom_role_id, name=current.custom_role_name or "")
                 if current.custom_role_id is not None

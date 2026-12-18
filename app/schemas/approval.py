@@ -283,6 +283,7 @@ class FindingRead(BaseModel):
 
 
 class ApprovalRead(BaseModel):
+    within_reviewer_limit: bool | None = None
     id: uuid.UUID
     # None for a message a person sent themselves (`sent_by_person`, ADR 0096).
     automation: AutomationKey | None
@@ -317,6 +318,8 @@ class ApprovalRead(BaseModel):
     reject_reason: str | None
     ai_run_id: uuid.UUID | None
     outbox_item_id: uuid.UUID | None
+    outbox_not_before: datetime | None = None
+    outbox_status: str | None = None
     never_automatic: bool
     # Proposed by a desk (ADR 0211): open the case to see the turn and why.
     desk_case_id: uuid.UUID | None = None

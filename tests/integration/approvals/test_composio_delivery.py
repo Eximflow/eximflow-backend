@@ -57,6 +57,8 @@ from tests.integration.approvals.conftest import (
 )
 from tests.integration.conftest import Workspace
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 LEASE = timedelta(minutes=5)
 
 

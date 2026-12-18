@@ -47,7 +47,7 @@ from app.services.owner_channel_inbound import copy_media, inbound_key
 from app.services.timer_dispatch_service import TimerDispatchService
 from tests.integration.conftest import Workspace
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("whatsapp_feature_enabled")]
 
 API = "/api/v1"
 CHANNELS = f"{API}/me/channels"

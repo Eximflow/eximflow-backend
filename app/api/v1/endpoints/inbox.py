@@ -5,10 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from app.api.deps import get_inbox_service, require
 from app.api.screens import screens
+from app.core.http import parse_if_match
 from app.core.integration_constants import ThreadChannel
 from app.core.permissions import Permission
 from app.schemas.inbox import InboxFilter, MessageBody, ThreadDetail, ThreadLink, ThreadSummary
@@ -58,9 +59,14 @@ async def get_thread(
     openapi_extra=screens("INB-01", "INB-02", "INB-03"),
 )
 async def link_thread(
-    thread_id: uuid.UUID, body: ThreadLink, service: InboxService = Depends(get_inbox_service)
+    thread_id: uuid.UUID,
+    body: ThreadLink,
+    service: InboxService = Depends(get_inbox_service),
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ThreadSummary:
-    return await service.link(thread_id, body)
+    return await service.link(
+        thread_id, body, expected_version=parse_if_match(if_match) if if_match is not None else None
+    )
 
 
 @router.get(

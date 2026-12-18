@@ -100,6 +100,9 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
     return [
         BodyLimit.of(rf"{p}/documents", settings.document_max_bytes + extra),
         BodyLimit.of(rf"{p}/files", settings.document_max_bytes + extra),
+        BodyLimit.of(
+            rf"{p}/orders/sales-orders/[^/]+/buyer-po", settings.document_max_bytes + extra
+        ),
         BodyLimit.of(rf"{p}/imports", settings.import_max_bytes + extra),
         BodyLimit.of(rf"{p}/payments/statements", settings.statement_max_bytes + extra),
         BodyLimit.of(rf"{p}/ebrcs/import", settings.statement_max_bytes + extra),
@@ -137,6 +140,7 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
     paths = (
         "documents",
         "files",
+        "orders/sales-orders/[^/]+/buyer-po",
         "imports",
         "payments/statements",
         # --- #266 a CSV file to try a statement column rule on

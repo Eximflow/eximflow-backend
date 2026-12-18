@@ -37,6 +37,11 @@ async def handle_collect(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> 
     if ctx.tenant_id != PLATFORM_TENANT_ID:
         log.warning("regwatch_timer_outside_platform", kind=job.kind)
         return
+    if job.payload.get("awaiting_ticket"):
+        # Let timer dispatch back off and park this job for operator reconciliation.
+        raise RuntimeError(
+            "Regulatory submission has no confirmed ticket. Reconcile provider history before retrying."
+        )
     await _queue().enqueue(
         COLLECT_TASK,
         ctx,

@@ -7,7 +7,7 @@ from __future__ import annotations
 from app.clients.owner_whatsapp.base import OwnerWhatsAppError
 from app.clients.owner_whatsapp.factory import get_owner_whatsapp
 from app.clients.storage.factory import get_storage
-from app.core import tenancy
+from app.core import channel_hold, tenancy
 from app.core.logging import get_logger
 from app.core.owner_whatsapp_constants import MEDIA_COPY_TASK
 from app.services.owner_channel_inbound import copy_media
@@ -23,6 +23,8 @@ class MediaRetryError(Exception):
 
 
 async def copy_media_body(media_id: str, key: str, mime_type: str) -> str:
+    if channel_hold.blocked("whatsapp"):
+        return "ignored"
     port = get_owner_whatsapp()
     if port is None:
         log.warning("owner_whatsapp_media_channel_off")

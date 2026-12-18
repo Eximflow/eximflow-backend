@@ -31,6 +31,7 @@ from __future__ import annotations
 import base64
 import time
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from typing import Any, cast
 
 import anthropic
@@ -39,6 +40,7 @@ from anthropic.types import Message, MessageParam
 from anthropic.types.messages import MessageBatchIndividualResponse
 from pydantic import BaseModel
 
+from app.clients.llm import rfq_wire
 from app.clients.llm.base import (
     BatchItem,
     BatchItemOutcome,
@@ -46,6 +48,7 @@ from app.clients.llm.base import (
     BatchPoll,
     BatchState,
     BatchSubmission,
+    BatchSubmissionUnknownError,
     ContentPart,
     ImagePart,
     LLMMessage,
@@ -106,7 +109,11 @@ class AnthropicProvider:
     async def complete_structured[T: BaseModel](
         self, request: LLMRequest, output_type: type[T]
     ) -> StructuredResponse[T]:
-        output_config = _output_config(request, anthropic.transform_schema(output_type))
+        compact = request.task == "requirement_extract"
+        if compact:
+            request = replace(request, system=request.system + rfq_wire.INSTRUCTION)
+        wire_type = rfq_wire.CompactRFQ if compact else output_type
+        output_config = _output_config(request, anthropic.transform_schema(wire_type))
         started = time.perf_counter()
         try:
             message = await self._client.messages.create(
@@ -121,6 +128,12 @@ class AnthropicProvider:
                 self.name, request.model, "model declined (refusal)", usage, message._request_id
             )
         raw = "".join(b.text for b in message.content if b.type == "text")
+        if compact:
+            try:
+                raw = rfq_wire.expand(raw)
+            except ValueError:
+                # Invalid wire data must enter the normal validation failure path.
+                raw = "{}"
         parsed, error = parse_output(raw, output_type)
         return StructuredResponse(
             model=request.model,
@@ -225,12 +238,23 @@ class AnthropicProvider:
             for item in items
         ]
         try:
-            batch = await self._client.messages.batches.create(
+            batch = await self._client.with_options(max_retries=0).messages.batches.create(
                 requests=cast(Any, requests), timeout=BATCH_HTTP_TIMEOUT_S
             )
-        except anthropic.APIError as exc:
-            raise _map_error(exc, model) from exc
-        return BatchSubmission(self.name, model, batch.id, batch._request_id)
+        except anthropic.APIStatusError as exc:
+            # A gateway failure can follow acceptance. Only fall back on explicit rejection.
+            if 400 <= exc.status_code < 500 and exc.status_code not in (408, 409):
+                raise _map_error(exc, model) from exc
+            raise BatchSubmissionUnknownError(
+                self.name, model, f"HTTP {exc.status_code}", request_id=exc.request_id
+            ) from exc
+        except Exception as exc:
+            # Includes connection loss and unreadable responses to the creation POST.
+            raise BatchSubmissionUnknownError(self.name, model, type(exc).__name__) from exc
+        batch_id = getattr(batch, "id", None)
+        if not isinstance(batch_id, str) or not batch_id.strip():
+            raise BatchSubmissionUnknownError(self.name, model, "missing batch id")
+        return BatchSubmission(self.name, model, batch_id, getattr(batch, "_request_id", None))
 
     async def collect_batch[T: BaseModel](
         self, batch_id: str, model: str, output_type: type[T]
@@ -253,7 +277,21 @@ class AnthropicProvider:
         await self._client.close()
 
 
+def _require_wire_keys(node: Any) -> None:
+    # Reduce optional branches in the provider grammar. Missing values remain nullable.
+    if isinstance(node, dict):
+        if node.get("type") == "object" and isinstance(node.get("properties"), dict):
+            node["required"] = list(node["properties"])
+        for child in node.values():
+            _require_wire_keys(child)
+    elif isinstance(node, list):
+        for item in node:
+            _require_wire_keys(item)
+
+
 def _output_config(request: LLMRequest, schema: dict[str, Any]) -> dict[str, Any]:
+    if request.task in {"buyer_po_extraction", "meeting_notes"}:
+        _require_wire_keys(schema)
     config: dict[str, Any] = {"format": {"type": "json_schema", "schema": schema}}
     if request.effort:
         config["effort"] = request.effort

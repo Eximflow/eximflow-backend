@@ -11,6 +11,8 @@ from app.models.document import Document
 from app.services.delivery_service import attachment_filename
 from app.services.message_service import MessageService
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 
 def document(mime: str = "application/pdf", size: int = 1000) -> Document:
     return Document(

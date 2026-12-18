@@ -18,7 +18,11 @@ class AIRunRecorder(Protocol):
     async def finish_run(self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish) -> None: ...
 
     async def finish_run_if_running(
-        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+        self,
+        ctx: TenantContext,
+        ref: AIRunRef,
+        finish: AIRunFinish,
+        call: LLMCallCreate | None = None,
     ) -> bool:
         """Finish the run only if it is still `running` (atomic). False when another worker
         already finished it: collecting a batch twice records its results once."""
@@ -52,11 +56,17 @@ class InMemoryRecorder:
         self.finished[ref] = finish
 
     async def finish_run_if_running(
-        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+        self,
+        ctx: TenantContext,
+        ref: AIRunRef,
+        finish: AIRunFinish,
+        call: LLMCallCreate | None = None,
     ) -> bool:
         if ref not in self.runs:
             raise KeyError(ref)
         if ref in self.finished:
             return False
+        if call is not None:
+            await self.record_call(ctx, call)
         self.finished[ref] = finish
         return True

@@ -19,7 +19,7 @@ from typing import Any, Final
 from app.core.onboarding_constants import PROPOSAL_FIELDS, ProposalKind
 from app.packs.base import normalize_tax_id
 from app.services.imports.dedupe import NAME_THRESHOLD, name_similarity, normalize_name
-from app.services.imports.values import parse_country
+from app.services.imports.values import parse_country, parse_roles
 from app.validators.banking import normalize_iban
 
 MAX_KEY = 300  # `onboarding_proposals.group_key`
@@ -191,6 +191,20 @@ def merge_members(kind: ProposalKind, members: Sequence[Member]) -> Merged:
         having = [(i, m) for i, m in enumerate(members) if m.values.get(name, "").strip()]
         if not having:
             continue
+        if kind == ProposalKind.PARTY and name == "roles":
+            # Different roles can coexist. Preserve the strongest support for
+            # each role and show the weakest of those scores for the set.
+            scores: dict[str, float] = {}
+            for _, member in having:
+                for role in parse_roles(member.values[name]):
+                    scores[role.value] = max(scores.get(role.value, 0.0), _confidence(member, name))
+            if len(scores) > 1:
+                out.values[name] = ", ".join(scores)
+                if any(name in member.field_confidence for _, member in having):
+                    out.field_confidence[name] = min(scores.values())
+                if any(name in member.inferred for _, member in having):
+                    inferred.add(name)
+                continue
         top = max(_confidence(m, name) for _, m in having)
         frequency = Counter(m.values[name].strip() for _, m in having)
         _, winner = max(

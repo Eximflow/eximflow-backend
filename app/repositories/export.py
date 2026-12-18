@@ -12,15 +12,17 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.record_constants import ExportResource
 from app.core.tenancy import TenantContext
 from app.db.after_commit import after_commit
+from app.db.entities import entity_scope
 from app.db.session import SessionMaker, tenant_session
 from app.models.export import ExportJob
 from app.models.membership import Membership
@@ -50,6 +52,10 @@ class ExportQuery:
     statuses: tuple[str, ...] = ()
     customer_id: uuid.UUID | None = None
     role: str | None = None
+    party_clauses: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    party_ids: tuple[uuid.UUID, ...] = ()
+    roles_any: tuple[str, ...] = ()
+    registrations: int | None = None
     country: str | None = None
     destination_country: tuple[str, ...] = ()
     etd_from: date | None = None
@@ -61,6 +67,7 @@ class ExportQuery:
     trade_direction: str | None = None
     created_from: datetime | None = None
     created_to: datetime | None = None
+    include_archived: bool = False
     include_inactive: bool = False
 
 
@@ -78,15 +85,65 @@ def _like(q: str) -> str:
     return f"%{escaped}%"
 
 
+def _party_condition(field: str, op: str, values: tuple[str, ...]) -> Any:
+    col: Any = {
+        "name": func.coalesce(func.nullif(func.trim(Party.display_name), ""), Party.legal_name),
+        "role": Party.roles,
+        "currency": Party.default_currency,
+        "incoterm": Party.default_incoterm,
+        "channel": Party.preferred_channel,
+        "status": Party.is_active,
+        "country": Party.country,
+        "terms": Party.payment_terms_days,
+        "registrations": func.jsonb_array_length(Party.tax_ids),
+    }[field]
+    if op in {"empty", "not_empty"}:
+        empty = or_(col.is_(None), func.cardinality(col) == 0) if field == "role" else col.is_(None)
+        return empty if op == "empty" else ~empty
+    if op in {"in", "not_in"}:
+        if field == "role":
+            match = col.overlap(list(values))
+        elif field == "status":
+            match = case(
+                (Party.archived_at.is_not(None), "archived"),
+                (Party.is_active, "active"),
+                else_="inactive",
+            ).in_(values)
+        else:
+            match = col.in_(values)
+        return match if op == "in" else or_(col.is_(None), ~match)
+    if field == "name":
+        if op == "contains":
+            return col.ilike(_like(values[0]), escape=chr(92))
+        same = func.lower(col) == values[0].lower()
+        return same if op == "eq" else ~same
+    a = Decimal(values[0])
+    if op == "between":
+        return col.between(a, Decimal(values[1]))
+    return {"eq": col == a, "gt": col > a, "gte": col >= a, "lt": col < a, "lte": col <= a}[op]
+
+
 def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, ...]]:
     match resource:
         case ExportResource.PARTIES:
-            stmt: Select[*tuple[Any, ...]] = select(Party).where(Party.archived_at.is_(None))
+            stmt: Select[*tuple[Any, ...]] = select(Party)
+            if not f.include_archived:
+                stmt = stmt.where(Party.archived_at.is_(None))
+            for clause in f.party_clauses:
+                stmt = stmt.where(_party_condition(*clause))
+            if f.party_ids:
+                stmt = stmt.where(Party.id.in_(f.party_ids))
             if f.role:
                 stmt = stmt.where(Party.roles.contains([f.role]))
+            if f.roles_any:
+                stmt = stmt.where(Party.roles.overlap(list(f.roles_any)))
+            if f.registrations is not None:
+                stmt = stmt.where(func.jsonb_array_length(Party.tax_ids) == f.registrations)
             if f.country:
                 stmt = stmt.where(Party.country == f.country)
-            if not f.include_inactive:
+            if f.statuses:
+                stmt = stmt.where(_party_condition("status", "in", f.statuses))
+            elif not f.include_inactive:
                 stmt = stmt.where(Party.is_active.is_(True))
             if f.q:
                 stmt = stmt.where(
@@ -206,7 +263,11 @@ class ExportRepository(BaseRepository[ExportJob]):
     async def mine(
         self, user_id: uuid.UUID, *, cursor: str | None, limit: int | None
     ) -> tuple[builtins.list[ExportJob], str | None]:
-        stmt = select(ExportJob).where(ExportJob.created_by == user_id)
+        scope = entity_scope(self.db.sync_session)
+        stmt = select(ExportJob).where(
+            ExportJob.created_by == user_id,
+            ExportJob.entity_access == (sorted(scope) if scope is not None else None),
+        )
         return await self.page(
             stmt,
             sort=[ExportJob.created_at, ExportJob.id],

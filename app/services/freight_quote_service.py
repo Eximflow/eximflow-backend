@@ -638,7 +638,9 @@ class FreightQuoteService:
             route=outcome.approval.route,
         )
 
-    async def apply_selection(self, quote_id: uuid.UUID) -> FreightQuote | None:
+    async def apply_selection(
+        self, quote_id: uuid.UUID, *, approval_id: uuid.UUID | None
+    ) -> FreightQuote | None:
         """The approved decision (outbox `approval.select_freight_quote`): idempotent. Another
         quote selected for the same shipment and lane goes back to `received`."""
         quote = await self._u.freight.quotes.get_one(quote_id, lock=True)
@@ -649,6 +651,21 @@ class FreightQuoteService:
             FreightQuoteStatus.BOOKING_REQUESTED.value,
         ):
             return None
+        # Under the quote lock, bind dispatch to the exact revision originally proposed.
+        decision = await self._u.approvals.approvals.get(approval_id) if approval_id else None
+        if (
+            decision is None
+            or decision.subject_id != quote.id
+            or decision.subject_type != SUBJECT
+            or (
+                decision.dedupe_key != f"freight-select:{quote.id}:{quote.version}"
+                and decision.payload.get("quote_version") != quote.version
+            )
+        ):
+            raise ConflictError(
+                "The quote changed. Review it and request a new approval.",
+                details={"code": "stale_freight_selection"},
+            )
         await self.ensure_selectable(quote)
         if quote.shipment_id is not None:
             for other in await self._u.freight.quotes.for_lane(
@@ -695,11 +712,14 @@ class FreightQuoteService:
         contacts = await self._u.freight.freight_parties.email_contacts(party.id)
         if not contacts:
             raise BadRequestError(copy.FREIGHT["no_contact"].format(name=party.legal_name))
-        quoted = (
-            f"{quote.landed_amount} {quote.landed_currency}"
-            if quote.landed_amount is not None
-            else "-"
-        )
+        if quote.landed_amount is not None and quote.landed_currency:
+            quoted = f"{quote.landed_amount} {quote.landed_currency}"
+        else:
+            # Preserve distinct payable totals in the draft without inferring an FX rate.
+            totals = (await self.get(quote.id)).totals
+            if len(totals) < 2:
+                raise ConflictError(copy.FREIGHT_REASONS["no_total"], details={"code": "no_total"})
+            quoted = " + ".join(f"{t.amount} {t.currency}" for t in totals)
         approval_id = await self._propose_message(
             quote,
             party,

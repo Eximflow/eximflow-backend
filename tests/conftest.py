@@ -139,3 +139,11 @@ def pytest_xdist_make_scheduler(config: pytest.Config, log: object) -> object | 
     if config.getvalue("dist") != "loadfile":
         return None
     return sharding.xdist_scheduler(config, log)
+
+
+@pytest.fixture
+def whatsapp_feature_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the paused provider contract with fakes. Release tests use the default hold."""
+    from app.core import channel_hold
+
+    monkeypatch.setattr(channel_hold, "WHATSAPP_ENABLED", True)

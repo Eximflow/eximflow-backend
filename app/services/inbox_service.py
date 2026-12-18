@@ -9,6 +9,7 @@ from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import NotFoundError, UnprocessableError
+from app.core.http import ensure_version
 from app.core.integration_constants import LinkStatus, MessageDirection, RiskFlag
 from app.core.tenancy import TenantContext
 from app.models.message import Message, MessageAttachment, MessageThread
@@ -182,8 +183,12 @@ class InboxService:
             raise NotFoundError(copy.INBOX["body_missing"]) from None
         return MessageBody(message_id=message_id, text=raw.decode("utf-8", "replace"))
 
-    async def link(self, thread_id: uuid.UUID, data: ThreadLink) -> ThreadSummary:
+    async def link(
+        self, thread_id: uuid.UUID, data: ThreadLink, *, expected_version: int | None = None
+    ) -> ThreadSummary:
         thread = await self._require(thread_id, lock=True)
+        if expected_version is not None:
+            ensure_version(expected_version, thread.version)
         before = {
             "link_status": thread.link_status,
             "shipment_id": str(thread.shipment_id) if thread.shipment_id else None,
@@ -204,6 +209,7 @@ class InboxService:
             thread.link_status = LinkStatus.LINKED.value
             thread.shipment_id = data.shipment_id
             thread.order_id = data.order_id
+        thread.version += 1
         thread.linked_by = self._ctx.actor_id
         thread.linked_at = clock.now()
         await self._threads.flush()

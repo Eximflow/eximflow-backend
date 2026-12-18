@@ -66,3 +66,12 @@ async def get_export(export_id: uuid.UUID, response: Response, service: Service)
 
 # Where app/api/v1/router.py includes this module's routers (#799).
 ROUTER_ORDER: Final[int] = 740
+
+
+@router.get("/{export_id}/download", response_class=Response)
+async def download_export(export_id: uuid.UUID, service: Service) -> Response:
+    return Response(
+        content=await service.download(export_id),
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "private, no-store", "Content-Disposition": "attachment"},
+    )

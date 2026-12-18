@@ -194,6 +194,7 @@ def _no_booking(snapshot: Snapshot, item: OpenItem, now: datetime) -> list[Candi
         subject_id=quote,
         recipient_party_id=provider,
         payload={
+            "quote_version": snapshot.value("quote.version"),
             "quote_id": str(quote),
             "shipment_id": str(snapshot.subject_id),
             "provider_party_id": str(provider),

@@ -37,8 +37,10 @@ from typing import Any
 
 from sqlalchemy import (
     Date,
+    Numeric,
     Select,
     and_,
+    case,
     false,
     func,
     or_,
@@ -122,6 +124,15 @@ class _Plan:
             keys[group.column] = None
             keys[group.label_column] = None
         return list(keys)
+
+    def rank_customer_balance(self) -> bool:
+        r = self.request
+        return (
+            r.report.key.value == "order-book"
+            and r.group is not None
+            and r.group.key == "customer"
+            and r.sort.column in {"balance_value", "balance_value_base"}
+        )
 
     def fingerprint(self) -> str:
         r = self.request
@@ -251,8 +262,25 @@ class ReportRepository:
             clamp_limit(limit) if max_limit is None else max(1, min(limit or max_limit, max_limit))
         )
         r = self._source(plan)
+        where = self._where(plan, r)
+        selected = plan.selected()
+        # Rank customers in one currency, retaining the requested row sort within each
+        # customer. Filter before the window and apply the cursor only after it.
+        if plan.rank_customer_balance():
+            exact = r.c.balance_value_base_exact
+            customer = r.c.customer_id
+            complete = func.count(exact).over(partition_by=customer) == func.count().over(
+                partition_by=customer
+            )
+            amount = func.sum(exact).over(partition_by=customer)
+            subtotal = case((complete, func.round(amount, ctx.base_digits))).cast(Numeric)
+            r = select(r, subtotal.label("_subtotal")).where(*where).subquery()
+            selected.append("_subtotal")
+            where = []
         keys = self._order(plan, r)
-        stmt: Select[Any] = select(*(r.c[k] for k in plan.selected())).where(*self._where(plan, r))
+        if plan.rank_customer_balance():
+            keys.insert(0, (r.c._subtotal, request.sort.descending))
+        stmt: Select[Any] = select(*(r.c[k] for k in selected)).where(*where)
         fingerprint = plan.fingerprint()
         if cursor is not None:
             decoded = decode_cursor(cursor, arity=len(keys) + 1)
@@ -266,11 +294,14 @@ class ReportRepository:
         order = [e.desc().nulls_last() if d else e.asc().nulls_last() for e, d in keys]
         result = await self.db.execute(stmt.order_by(*order).limit(size + 1))
         rows = [dict(m) for m in result.mappings().all()]
+        ranks = [row.pop("_subtotal", None) for row in rows]
         if len(rows) <= size:
             return ReportPage(rows, None)
         rows = rows[:size]
         last_row = rows[-1]
         values: list[CursorValue] = [fingerprint]
+        if plan.rank_customer_balance():
+            values.append(ranks[size - 1])
         if request.group is not None:
             values.append(last_row[request.group.column])
         values.append(last_row[request.sort.column])
@@ -382,6 +413,16 @@ class ReportRepository:
             for amounts in agg.sums.values():
                 amounts.sort(key=lambda a: (a.dim is None, a.dim or ""))
         ordered = sorted(by_group.values(), key=lambda g: (g.key is None, str(g.key)))
+        if plan.rank_customer_balance():
+
+            def rank(g: GroupAggregate) -> tuple[bool, Decimal]:
+                amounts = g.aggregate.sums.get("balance_value_base", [])
+                value = amounts[0].value if amounts else None
+                if value is None:
+                    return True, Decimal(0)
+                return False, -value if request.sort.descending else value
+
+            ordered.sort(key=rank)
         return ReportTotals(total, ordered)
 
     async def rates_with(

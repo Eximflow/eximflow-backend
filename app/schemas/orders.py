@@ -671,6 +671,7 @@ class PurchaseOrderRef(_ReadModel):
 class SalesOrderDetail(SalesOrderRead):
     lines: list[SalesOrderLineRead]
     purchase_orders: list[PurchaseOrderRef]
+    ordered_line_ids: list[uuid.UUID] | None = None
     # The latest generated proforma invoice (PI-01/02).
     proforma_document: GeneratedDocumentRef | None = None
     # The latest credit check that held the order for a credit approval (SO-08, ADR 0132).

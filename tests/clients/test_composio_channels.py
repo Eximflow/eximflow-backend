@@ -37,6 +37,8 @@ from app.core.exceptions import ConfigError
 from app.core.integration_constants import IntegrationProvider
 from app.core.tenancy import TenantContext
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 CONN = uuid.uuid4()
 
 

@@ -160,6 +160,12 @@ class LcTermsSheetService:
         terms, sources = rules.build_terms(await self._facts(so, data), wording())
         previous = await self._r.sheets.live(so.id, lock=True)
         last = await self._r.sheets.last(so.id)
+        if data.expected_revision is not None and data.expected_revision != (
+            last.revision_no if last else 0
+        ):
+            raise ConflictError(
+                copy.LC_TERMS["superseded"], details={"code": "terms_sheet_revision_changed"}
+            )
         if previous is not None:
             previous.status = TermsSheetStatus.SUPERSEDED.value
             previous.version += 1

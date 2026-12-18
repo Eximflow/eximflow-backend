@@ -26,6 +26,8 @@ from app.services.intake_service import (
     _outlook_attachment_refs,
 )
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 PDF = b"%PDF-1.7 synthetic bill of lading"
 URL = "https://s3.composio.example/files/bl.pdf?sig=1"
 

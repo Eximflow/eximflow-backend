@@ -44,7 +44,7 @@ from app.ai.schemas.voice_note import VoiceFact, VoiceNoteFacts
 from app.clients.queue.base import TaskQueue
 from app.clients.scanning.base import VirusScanner
 from app.clients.storage.base import ObjectStorage
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.ai_features import AIFeature, AIMode
 from app.core.ai_usage import minutes_from_seconds
 from app.core.approval_constants import ActionType, AutomationKey, RiskFlag
@@ -741,13 +741,13 @@ class VoiceNoteService:
             raise NotFoundError(COPY["not_found"])
         name = party.display_name or party.legal_name
         channel = Channel(party.preferred_channel or Channel.EMAIL.value)
-        if channel not in (Channel.EMAIL, Channel.WHATSAPP):
+        if channel_hold.blocked(channel) or channel not in (Channel.EMAIL, Channel.WHATSAPP):
             channel = Channel.EMAIL
         contacts = await self._r.contacts.contacts(party.id)
         contact = next(
             (c for c in contacts if (c.email if channel is Channel.EMAIL else c.whatsapp)), None
         )
-        if contact is None and channel is Channel.EMAIL:
+        if contact is None and channel is Channel.EMAIL and not channel_hold.blocked("whatsapp"):
             contact = next((c for c in contacts if c.whatsapp), None)
             channel = Channel.WHATSAPP if contact is not None else channel
         if contact is None:
@@ -779,6 +779,10 @@ class VoiceNoteService:
             PurserConversation(
                 tenant_id=self._ctx.tenant_id,
                 user_id=self._current.user_id,
+                entity_access=sorted(self._current.entity_ids)
+                if self._current.entity_ids is not None
+                else None,
+                access_key=self._current.purser_access_key,
                 title=title,
                 status=ConversationStatus.ACTIVE.value,
                 message_count=0,
@@ -1429,6 +1433,7 @@ async def store_incoming_note(
     """Store a WhatsApp voice note and queue its transcription when `voice_notes` is on (or in
     shadow). A party's note is untrusted and proposes nothing. The owner-WhatsApp webhook (#124)
     calls this; it is the only entry point besides the upload API."""
+    channel_hold.require_available("whatsapp")
     if note.origin not in (VoiceNoteOrigin.OWNER_WHATSAPP, VoiceNoteOrigin.PARTY_WHATSAPP):
         raise ValueError("only WhatsApp voice notes come in this way")
     party = note.origin is VoiceNoteOrigin.PARTY_WHATSAPP

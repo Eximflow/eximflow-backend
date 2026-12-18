@@ -359,7 +359,7 @@ tasks:
     tier: fast
     feature: freight_quotes
     mode: structured
-    prompt_version: v1
+    prompt_version: v2
     output_schema: freight_quote_extraction.v1
     temperature: 0
     effort: low
@@ -535,7 +535,7 @@ tasks:
     tier: decide
     feature: report_questions
     mode: structured
-    prompt_version: v1
+    prompt_version: v3
     output_schema: report_query.v1
     effort: low
     max_tokens: 2048
@@ -699,7 +699,7 @@ tasks:
     tier: fast
     feature: voice_notes
     mode: structured
-    prompt_version: v1
+    prompt_version: v2
     output_schema: voice_note_facts.v1
     temperature: 0
     effort: low
@@ -712,7 +712,7 @@ tasks:
     tier: fast
     feature: voice_notes
     mode: structured
-    prompt_version: v1
+    prompt_version: v2
     output_schema: voice_note_facts.v1
     temperature: 0
     effort: low

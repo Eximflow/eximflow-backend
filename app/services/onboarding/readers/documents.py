@@ -16,6 +16,7 @@ reading (`onboarding_read` or `onboarding_read_vision`, low-cost first, one fron
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import replace
@@ -63,6 +64,29 @@ def page_text(words: Sequence[WordBox]) -> str:
     return "\n".join(" ".join(line) for line in lines)
 
 
+_OCR_BANK = re.compile(r"\b(?:[i1l]ban|a/c|acct|bank account|account (?:no|number))\b", re.I)
+
+
+def _ocr_for_reader(text: str) -> str:
+    """Keep an OCR-damaged bank identifier out of model input even if its checksum fails."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        match = _OCR_BANK.search(line)
+        if not match:
+            continue
+        lines[i] = "[BANK DETAILS REDACTED]"
+        # An account can continue below its label or wrap between digit groups.
+        for j in range(i + 1, len(lines)):
+            if not lines[j].strip():
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9 .:/-]+", lines[j]) or not re.search(
+                r"\d{3}", lines[j]
+            ):
+                break
+            lines[j] = "[BANK DETAILS REDACTED]"
+    return "\n".join(lines)
+
+
 def _capped(pages: Sequence[PageText]) -> list[PageText]:
     """The pages with text, in order, within `MAX_INPUT_CHARS` (the last one cut to fit)."""
     out: list[PageText] = []
@@ -72,7 +96,7 @@ def _capped(pages: Sequence[PageText]) -> list[PageText]:
             continue
         if left <= 0:
             break
-        text = p.text[:left]
+        text = (p.text if p.has_text_layer else _ocr_for_reader(p.text))[:left]
         out.append(PageText(p.number, text, p.has_text_layer))
         left -= len(text)
     return out

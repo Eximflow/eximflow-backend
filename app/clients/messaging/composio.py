@@ -36,7 +36,7 @@ from app.clients.messaging.base import (
     SendReceipt,
     SentKeyStore,
 )
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.constants import ActorType, Channel
 from app.core.logging import get_logger
 from app.core.message_constants import WHATSAPP_CAPTION_MAX
@@ -56,6 +56,8 @@ class ComposioOutboundSender:
         self._keys = keys
 
     async def send(self, message: OutboundMessage, *, idempotency_key: str) -> SendReceipt:
+        if channel_hold.blocked(message.channel):
+            raise MessagingError("channel_disabled", retryable=False)
         kind = _KINDS.get(message.channel)
         if kind is None:
             raise MessagingError("channel_unsupported", retryable=False)

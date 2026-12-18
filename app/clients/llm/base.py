@@ -227,6 +227,10 @@ class ProviderUnavailableError(LLMProviderError):
     """Transient: network, timeout, 429, 5xx, overloaded. Counts against provider health."""
 
 
+class BatchSubmissionUnknownError(ProviderUnavailableError):
+    """Batch creation may have succeeded. Reconcile before submitting again."""
+
+
 class ProviderRejectedError(LLMProviderError):
     """The provider refused the request itself (4xx, unsupported schema, missing key)."""
 

@@ -58,6 +58,7 @@ from app.clients.composio.base import (
     Tools,
     file_mimetype,
 )
+from app.core import channel_hold
 from app.core.integration_constants import IntegrationProvider
 from app.core.message_constants import MAX_ATTACHMENT_BYTES, WHATSAPP_MEDIA
 from app.core.tenancy import TenantContext
@@ -131,6 +132,8 @@ class ComposioMessagingSender:
         *,
         idempotency_key: str,
     ) -> SendResult:
+        if kind == "whatsapp.send" and channel_hold.blocked("whatsapp"):
+            raise SendError("channel_disabled", retryable=False)
         try:
             match kind:
                 case "email.send":

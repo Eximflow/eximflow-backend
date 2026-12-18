@@ -66,7 +66,7 @@ from tests.integration.conftest import Workspace
 from tests.integration.purser.conftest import Demo, seed_demo
 from tests.purser_support import PurserRouter, call, cite, make_router, records, say
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("whatsapp_feature_enabled")]
 
 API = "/api/v1"
 LINK = f"{API}/me/channels/whatsapp"

@@ -22,7 +22,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from app.core import clock, copy
+from app.core import channel_hold, clock, copy
 from app.core.approval_constants import ActionType
 from app.core.constants import AuditAction, Channel, OutboxStatus
 from app.core.exceptions import (
@@ -131,6 +131,7 @@ class MessageService:
         thread: MessageThread | None = None,
         inbound_excerpts: builtins.list[str] | None = None,
     ) -> OutboundMessageRead:
+        channel_hold.require_available(data.channel)
         subject = await self._access.require(data.subject_type, data.subject_id, write=True)
         party, contacts = await self._recipients(data)
         channel = data.channel
@@ -191,6 +192,11 @@ class MessageService:
             whatsapp_template = await self._whatsapp_window(
                 contacts[0], rendered, with_file=bool(data.document_ids)
             )
+            if whatsapp_template is not None and rendered is not None and body != rendered.body:
+                raise ValidationFailedError(
+                    "Outside the WhatsApp reply window, use the approved template without edits.",
+                    details={"code": "whatsapp_template_edited", "field": "body"},
+                )
         attachments = await self._attachments(data.document_ids)
         # An invoice in scope of e-invoicing leaves only with its reference (#496, ADR 0453):
         # checked before the approval and the outbox item exist.
@@ -219,6 +225,23 @@ class MessageService:
                 "external_thread_id": thread.external_thread_id,
             }
         names = ", ".join(c.name for c in contacts)
+        if data.subject_type == SubjectType.LETTER_OF_CREDIT:
+            pending = await self._messages.pending_lc(data.subject_id, party.id, channel.value)
+            for prior in pending:
+                if (
+                    prior.subject == payload["subject"]
+                    and prior.body == body
+                    and set(prior.contact_ids) == set(data.contact_ids)
+                    and set(prior.attachments) == set(data.document_ids)
+                    and prior.send_at == data.send_at
+                    and prior.template_id == data.template_id
+                ):
+                    if prior.id != data.acknowledged_message_id:
+                        raise ConflictError(
+                            "An identical message is pending. Review it before sending another.",
+                            details={"code": "lc_message_pending"},
+                        )
+                    break
         outcome = await self._approvals.record_person_send(
             PersonSendCreate(
                 action_type=ActionType.SEND_DOCUMENT if attachments else ActionType.SEND_MESSAGE,

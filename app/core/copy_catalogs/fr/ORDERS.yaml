@@ -20,7 +20,7 @@ pricing_incomplete: "Terminez la tarification avant l'envoi. Il manque encore : 
 quotation_expired: "Ce devis a expiré le {date}. Révisez-le avant de l'accepter."
 lines_need_products: "Associez chaque ligne à un produit avant d'accepter."
 revise_from: "Seul un devis envoyé, refusé ou expiré peut être révisé."
-no_lines_for_purchase: "Aucune ligne n'est prête pour des bons de commande. Donnez à chaque ligne un fournisseur et un coût."
+no_lines_for_purchase: "Aucune ligne sélectionnée n’est prête pour un bon de commande. Actualisez la commande client pour voir les lignes encore disponibles."
 lines_need_costs: "Ajoutez un coût fournisseur à chaque ligne qui a un fournisseur."
 advance_both: "Indiquez l'acompte en pourcentage ou en montant, pas les deux."
 advance_too_large: "L'acompte ne peut pas dépasser le total de la commande."

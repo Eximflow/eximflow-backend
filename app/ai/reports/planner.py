@@ -10,6 +10,7 @@ the rest stands. The confidence is set here from what the validator kept, never 
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import uuid
 from collections import Counter
@@ -248,7 +249,9 @@ def failed() -> CheckedQuery:
     )
 
 
-def convert(output: ReportQuery, reports: Mapping[ReportKey, Report]) -> CheckedQuery:
+def convert(
+    output: ReportQuery, reports: Mapping[ReportKey, Report], *, question: str = ""
+) -> CheckedQuery:
     """The model's `ReportQuery` as a checked answer. `reports` are the reports as offered to this
     caller (resolved for the pack, narrowed to what they see)."""
     if output.report_key is None:
@@ -272,7 +275,21 @@ def convert(output: ReportQuery, reports: Mapping[ReportKey, Report]) -> Checked
     sort_column = None
     if output.sort:
         try:
-            sort_column = parse_sort(report, output.sort)
+            requested = output.sort
+            # Only change an unqualified balance ranking. Preserve explicit conversions.
+            if (
+                question
+                and output.report_key == "order-book"
+                and requested.lstrip("-") == "balance_value_base"
+                and re.search(r"\bbalances?\b", question, re.I)
+                and not re.search(
+                    r"\b(base|converted?|conversion|currency|equivalent|in [a-z]{3})\b",
+                    question,
+                    re.I,
+                )
+            ):
+                requested = requested.removesuffix("_base")
+            sort_column = parse_sort(report, requested)
             sort = str(sort_column)
         except ValidationFailedError:
             dropped.append(Dropped("sort", UNKNOWN_SORT))
@@ -370,4 +387,4 @@ class ReportQueryPlanner:
         run_id = result.run.id
         if not result.ok or result.output is None:
             return PlanOutcome(failed(), run_id)
-        return PlanOutcome(convert(result.output, reports), run_id)
+        return PlanOutcome(convert(result.output, reports, question=question), run_id)

@@ -11,7 +11,7 @@ import builtins
 import uuid
 from typing import Any
 
-from app.core import clock, copy
+from app.core import channel_hold, clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, ValidationFailedError
 from app.core.http import ensure_version
@@ -122,6 +122,7 @@ class MessageTemplateService:
     # ---------------------------------------------------------------- writes
 
     async def create(self, data: MessageTemplateCreate) -> MessageTemplateRead:
+        channel_hold.require_available(data.channel)
         self._check_sources(data.subject_template, data.body_template, data.whatsapp_parameters)
         if await self._templates.name_taken(data.name):
             raise ConflictError(
@@ -159,6 +160,7 @@ class MessageTemplateService:
         self, template_id: uuid.UUID, data: MessageTemplateUpdate, *, expected_version: int
     ) -> MessageTemplateRead:
         row = await self._require(template_id, lock=True)
+        channel_hold.require_available(row.channel)
         ensure_not_archived(row.archived_at)
         ensure_version(expected_version, row.version)
         sent = data.model_fields_set

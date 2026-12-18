@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ReadValue(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     value: str = Field(max_length=1000, description="The value as normalised in the prompt.")
     quote: str = Field(min_length=1, max_length=500, description="Exact text it was read from.")
@@ -19,7 +19,7 @@ class ReadValue(BaseModel):
 
 
 class ReadLine(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     description: ReadValue
     item_code: ReadValue | None = None
@@ -34,7 +34,7 @@ class BuyerPoExtraction(BaseModel):
     """Data only: what the PO says, for a person to check. Parties, prices we quoted and what
     happens next come from our records."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     is_purchase_order: bool
     po_number: ReadValue | None = None

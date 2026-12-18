@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date, datetime
 from typing import Annotated
@@ -25,6 +26,41 @@ GroupKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
 SortKey = Annotated[str, StringConstraints(pattern=r"^-?[a-z][a-z0-9_]{0,38}$")]
 
 
+class PartyClause(StrictModel):
+    field: str
+    op: str
+    values: Annotated[
+        list[Annotated[str, StringConstraints(max_length=300)]], Field(max_length=300)
+    ]
+
+    @model_validator(mode="after")
+    def validate_clause(self) -> PartyClause:
+        numeric = self.field in {"terms", "registrations"}
+        if numeric:
+            ops = {"eq", "gt", "gte", "lt", "lte", "between"}
+        elif self.field == "name":
+            ops = {"eq", "neq", "contains"}
+        elif self.field in {"status", "currency", "role", "country", "incoterm", "channel"}:
+            ops = {"in", "not_in"}
+        else:
+            raise ValueError("Unknown party field")
+        if self.op in {"empty", "not_empty"} and not self.values:
+            return self
+        if self.op not in ops or not self.values or not all(self.values):
+            raise ValueError("Invalid party filter")
+        if self.op not in {"in", "not_in"} and len(self.values) != (
+            2 if self.op == "between" else 1
+        ):
+            raise ValueError("Invalid filter value count")
+        if numeric and any(
+            not re.fullmatch(r"-?[0-9]{1,20}(?:\.[0-9]{1,20})?", v) for v in self.values
+        ):
+            raise ValueError("Invalid party filter number")
+        if self.field == "status" and set(self.values) - {"active", "inactive", "archived"}:
+            raise ValueError("Unsupported party status")
+        return self
+
+
 class ExportFilters(StrictModel):
     """The list's current filter. Each resource accepts the filters its list screen has."""
 
@@ -34,6 +70,12 @@ class ExportFilters(StrictModel):
     ] = Field(default_factory=list)
     customer_id: uuid.UUID | None = None
     role: Annotated[str, StringConstraints(max_length=32)] | None = None
+    party_clauses: Annotated[list[PartyClause], Field(max_length=60)] = Field(default_factory=list)
+    party_ids: Annotated[list[uuid.UUID], Field(min_length=1)] = Field(default_factory=list)
+    roles_any: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=32)]], Field(max_length=32)
+    ] = Field(default_factory=list)
+    registrations: Annotated[int, Field(ge=0)] | None = None
     destination_country: list[CountryCode] = Field(default_factory=list)
     etd_from: date | None = None
     etd_to: date | None = None
@@ -45,6 +87,7 @@ class ExportFilters(StrictModel):
     trade_direction: Annotated[str, StringConstraints(max_length=8)] | None = None
     created_from: AwareDatetime | None = None
     created_to: AwareDatetime | None = None
+    include_archived: bool = False
     include_inactive: bool = False
 
 

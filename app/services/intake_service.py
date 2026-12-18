@@ -42,7 +42,7 @@ from app.clients.composio.base import (
     find_remote_file,
 )
 from app.clients.storage.base import ObjectStorage
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.constants import AuditAction
 from app.core.ids import new_id
 from app.core.integration_constants import (
@@ -205,7 +205,7 @@ class IntakeService:
             provider = IntegrationProvider(connection.provider)
             account_id = connection.composio_account_id
             active = connection.status != ConnectionStatus.DISCONNECTED.value
-        if not active or account_id is None:
+        if channel_hold.blocked(provider) or not active or account_id is None:
             return IngestOutcome(duplicate=False)
         msg = normalize(provider, data)
         return await self.ingest(ctx, msg, connection_id=connection_id, account_id=account_id)
@@ -218,6 +218,8 @@ class IntakeService:
         connection_id: uuid.UUID | None,
         account_id: str | None,
     ) -> IngestOutcome:
+        if channel_hold.blocked(msg.provider):
+            return IngestOutcome(duplicate=False)
         async with tenant_session(ctx, self._sessions) as s:
             key = await MessageKeyRepository(s).find(msg.provider.value, msg.provider_message_id)
             if key is not None:

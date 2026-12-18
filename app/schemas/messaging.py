@@ -140,6 +140,8 @@ class TemplateRenderRead(BaseModel):
 class MessageCreate(StrictModel):
     """Send email or WhatsApp from any record (MSG-01). The person sending is the approval."""
 
+    acknowledged_message_id: uuid.UUID | None = None
+
     subject_type: SubjectType
     subject_id: uuid.UUID
     channel: MessageChannel

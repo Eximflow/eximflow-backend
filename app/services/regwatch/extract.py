@@ -21,6 +21,7 @@ still collected (the models already ran).
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import uuid
 from collections.abc import Mapping, Sequence
@@ -29,10 +30,11 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, JsonValue
+from sqlalchemy.exc import DBAPIError
 
 from app.ai.readers.base import UntrustedText, wrap_untrusted
 from app.ai.router.batch import BatchInput, BatchTicket
-from app.ai.router.router import ModelRouter, RouterResult, RunContext
+from app.ai.router.router import ModelRouter, Reason, RouterResult, RunContext
 from app.ai.schemas.regwatch import PackChangeExtraction, ProposedPackChange, RegRelevance
 from app.clients.llm.base import LLMMessage, TextPart
 from app.clients.storage.base import ObjectStorage
@@ -289,15 +291,24 @@ class RegWatchAI:
         if not targets:
             return "no_targets"
         block = "Changed lines:\n" + "\n".join(lines)
-        return await self._submit(
-            "relevance",
-            page,
-            RELEVANCE_TASK,
-            RegRelevance,
-            block,
-            targets,
-            extra={"targets": [t.key for t in targets]},
-        )
+        async with tenant_session(self._ctx, self._sessions) as db:
+            timers = TimerRepository(db)
+            key = f"{COLLECT_TIMER}:{snapshot_id}:relevance"
+            if not await timers.try_claim_timer_step(f"{self._ctx.tenant_id}:{key}"):
+                return "already_collecting"
+            if await timers.unresolved_submission(f"{key}:0"):
+                return "needs_reconciliation"
+            if await timers.has_scheduled([f"{key}:0"]):
+                return "already_scheduled"
+            return await self._submit(
+                "relevance",
+                page,
+                RELEVANCE_TASK,
+                RegRelevance,
+                block,
+                targets,
+                extra={"targets": [t.key for t in targets]},
+            )
 
     async def _submit(
         self,
@@ -316,6 +327,18 @@ class RegWatchAI:
             messages=_message(block, f"sha256:{page.content_hash}"),
             input_refs={"snapshot": str(page.snapshot_id), "sha256": page.content_hash},
         )
+        # Commit intent under the outer stage claim before any provider side effect.
+        key = f"{COLLECT_TIMER}:{page.snapshot_id}:{stage}:0"
+        async with tenant_session(self._ctx, self._sessions) as db:
+            await TimerRepository(db).schedule(
+                tenant_id=self._ctx.tenant_id,
+                kind=COLLECT_TIMER,
+                subject_type=SNAPSHOT_SUBJECT,
+                subject_id=page.snapshot_id,
+                due_at=clock.now() + timedelta(minutes=15),
+                payload={"stage": stage, "attempt": 0, "awaiting_ticket": True, **extra},
+                dedupe_key=key,
+            )
         try:
             ticket = await self._router.submit_batch(
                 self._ctx,
@@ -327,9 +350,18 @@ class RegWatchAI:
                 exclude_family=exclude_family,
             )
         except AIFeatureDisabledError:
+            async with tenant_session(self._ctx, self._sessions) as db:
+                await TimerRepository(db).clear_submission(key)
             log.info("regwatch_ai_off", snapshot_id=str(page.snapshot_id), stage=stage)
             return "ai_off"
+        if ticket.reason == Reason.SUBMISSION_UNKNOWN:
+            log.warning(
+                "regwatch_submission_unknown", snapshot_id=str(page.snapshot_id), stage=stage
+            )
+            return "needs_reconciliation"
         if ticket.status != "submitted":
+            async with tenant_session(self._ctx, self._sessions) as db:
+                await TimerRepository(db).clear_submission(key)
             log.warning(
                 "regwatch_batch_not_submitted",
                 stage=stage,
@@ -337,15 +369,36 @@ class RegWatchAI:
                 reason=ticket.reason,
             )
             return ticket.status
-        await self._arm(
+        await self._persist_timer(
             page.snapshot_id,
             {"stage": stage, "ticket": ticket.model_dump(mode="json"), "attempt": 0, **extra},
         )
         return "submitted"
 
+    async def _persist_timer(self, snapshot_id: uuid.UUID, payload: dict[str, JsonValue]) -> None:
+        # A lost commit acknowledgement is ambiguous. Retry the same timer key and
+        # provider ticket on a fresh transaction, without submitting a new batch.
+        for attempt in range(3):
+            try:
+                await self._arm(snapshot_id, payload)
+                return
+            except asyncio.CancelledError:
+                # A graceful shutdown can interrupt persistence after provider acceptance.
+                # Finish one idempotent save while the stage claim is still held.
+                await self._arm(snapshot_id, payload)
+                raise
+            except DBAPIError as exc:
+                if not exc.connection_invalidated or attempt == 2:
+                    raise
+                await asyncio.sleep(0.1 * 2**attempt)
+
     async def _arm(self, snapshot_id: uuid.UUID, payload: dict[str, JsonValue]) -> None:
         due = clock.now() + self._delay
         async with tenant_session(self._ctx, self._sessions) as db:
+            if payload["attempt"] == 0 and await TimerRepository(db).attach_ticket(
+                f"{COLLECT_TIMER}:{snapshot_id}:{payload['stage']}:0", dict(payload), due
+            ):
+                return
             await TimerRepository(db).schedule(
                 tenant_id=self._ctx.tenant_id,
                 kind=COLLECT_TIMER,
@@ -361,13 +414,39 @@ class RegWatchAI:
     async def collect(self, snapshot_id: uuid.UUID, payload: Mapping[str, Any]) -> str:
         """One poll of the step in `payload` (a `regwatch.collect` timer's)."""
         stage: Stage = payload["stage"]
+        # A retry may arrive after the next poll or stage has already been scheduled.
+        prefix = f"{COLLECT_TIMER}:{snapshot_id}:"
+        keys = [f"{prefix}{stage}:{int(payload['attempt']) + 1}"]
+        successor = {"relevance": "extract", "extract": "second"}.get(stage)
+        if successor:
+            keys.append(f"{prefix}{successor}:0")
+        async with tenant_session(self._ctx, self._sessions) as db:
+            timers = TimerRepository(db)
+            claim = f"{self._ctx.tenant_id}:{prefix}{stage}"
+            if not await timers.try_claim_timer_step(claim):
+                return "already_collecting"
+            if successor and await timers.unresolved_submission(keys[-1]):
+                return "needs_reconciliation"
+            if await timers.has_scheduled(keys):
+                return "already_scheduled"
+            if stage == "second" and await RegWatchRepository(db).proposals_for_snapshot(
+                snapshot_id
+            ):
+                return "already_proposed"
+            return await self._collect_claimed(snapshot_id, payload, stage)
+
+    async def _collect_claimed(
+        self, snapshot_id: uuid.UUID, payload: Mapping[str, Any], stage: Stage
+    ) -> str:
         ticket = BatchTicket.model_validate(payload["ticket"])
         output_type: type[BaseModel] = (
             RegRelevance if stage == "relevance" else PackChangeExtraction
         )
         collected = await self._router.collect_batch(self._ctx, ticket, output_type=output_type)
         if not collected.done:
-            await self._arm(snapshot_id, {**payload, "attempt": int(payload["attempt"]) + 1})
+            await self._persist_timer(
+                snapshot_id, {**payload, "attempt": int(payload["attempt"]) + 1}
+            )
             return "pending"
         result = collected.results.get(str(snapshot_id))
         page = await self._page(snapshot_id)
@@ -447,6 +526,8 @@ class RegWatchAI:
             extra=extra,
             exclude_family=family,
         )
+        if outcome == "needs_reconciliation":
+            return outcome
         if outcome != "submitted":
             # No second reading possible: the proposals carry that, never a silent agreement.
             return await self._write(page, result.output, None, extra, None)

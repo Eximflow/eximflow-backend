@@ -49,7 +49,7 @@ from tests.integration.member_whatsapp.support import (
     rows,
 )
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("whatsapp_feature_enabled")]
 
 THREADS = f"{API}/inbox/threads"
 CONTAINER = "CSQU3054383"

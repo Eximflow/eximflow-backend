@@ -296,7 +296,8 @@ class ProductSupplierRepository(BaseRepository[ProductSupplier]):
         )
         if keep is not None:
             stmt = stmt.where(ProductSupplier.id != keep)
-        await self.db.execute(stmt.values(preferred=False))
+        # A displaced supplier can still be open in another editor.
+        await self.db.execute(stmt.values(preferred=False, version=ProductSupplier.version + 1))
 
     async def purchase_prices(
         self, product_id: uuid.UUID, supplier_ids: Sequence[uuid.UUID]

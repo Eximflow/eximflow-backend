@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 CHECK_GRACE = timedelta(minutes=15)
@@ -31,6 +31,10 @@ _DAY_OFFSETS: tuple[tuple[re.Pattern[str], int], ...] = (
         1,
     ),
     (re.compile(r"\b(?:today|tonight|aaj|abhi|this\s+(?:evening|afternoon|morning)|hoy)\b"), 0),
+)
+_EXPLICIT_ZONE = re.compile(
+    r"\b(?:utc|gmt)\b(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?(?![\d:])",
+    re.IGNORECASE,
 )
 _AMPM = re.compile(
     r"\b(?P<h>1[0-2]|0?[1-9])(?:[:.](?P<m>[0-5]\d))?\s*(?P<ap>a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])"
@@ -96,11 +100,24 @@ def _day_offset(text: str, today: date) -> int | None:
 
 def parse_due(text: str, sent_at: datetime, tz_name: str | None) -> DueTime | None:
     """The promised time, or None when the text names no day and no time."""
-    tz = zone(tz_name)
+    tz: tzinfo = zone(tz_name)
+    # Resolve relative dates in the explicitly promised zone. Strip the offset
+    # before looking for a clock time so UTC+05:30 cannot become 05:30.
+    matches = list(_EXPLICIT_ZONE.finditer(text))
+    if matches:
+        if len(matches) != 1:
+            return None
+        match = matches[0]
+        sign, hours, minutes = match.groups()
+        h, m = int(hours or 0), int(minutes or 0)
+        if m >= 60 or h * 60 + m > 840 or text[match.end() :].lstrip().startswith(("+", "-")):
+            return None
+        tz = timezone(timedelta(minutes=(h * 60 + m) * (-1 if sign == "-" else 1)))
+        text = _EXPLICIT_ZONE.sub(" ", text)
     local_sent = sent_at.astimezone(tz)
     lowered = text.casefold()
-    if m := _IN_HOURS.search(lowered):
-        return DueTime(local_sent + timedelta(hours=int(m.group("n"))), "text")
+    if duration := _IN_HOURS.search(lowered):
+        return DueTime(local_sent + timedelta(hours=int(duration.group("n"))), "text")
     at = _hour_of_day(lowered)
     offset = _day_offset(lowered, local_sent.date())
     if at is None and offset is None:

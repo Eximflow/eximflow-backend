@@ -7,6 +7,7 @@ import uuid
 from datetime import timedelta
 
 import httpx
+import pytest
 from sqlalchemy import select, update
 
 from app.clients.messaging.fake import FakeMessagingSender
@@ -21,6 +22,8 @@ from app.services.outbox_dispatcher import OutboxDispatcher
 from tests.integration.conftest import Workspace
 from tests.integration.messages.support import API, buyer, ok, shipment, system, thread
 from tests.synthetic_documents import pdf
+
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
 
 INBOX = f"{API}/inbox"
 

@@ -11,11 +11,14 @@ from __future__ import annotations
 from functools import lru_cache
 
 from app.clients.owner_whatsapp.base import OwnerWhatsApp
+from app.core import channel_hold
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigError
 
 
 def build_owner_whatsapp(settings: Settings) -> OwnerWhatsApp | None:
+    if channel_hold.blocked("whatsapp"):
+        return None
     match settings.owner_whatsapp_provider:
         case "none":
             return None

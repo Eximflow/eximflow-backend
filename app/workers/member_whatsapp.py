@@ -15,7 +15,7 @@ from pydantic import JsonValue, ValidationError
 from app.clients.owner_whatsapp.base import InboundEvent, OwnerWhatsAppError
 from app.clients.owner_whatsapp.factory import get_owner_whatsapp
 from app.clients.queue.factory import get_task_queue
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.logging import get_logger
 from app.db.session import SessionFactory
 from app.services.ai_feature_service import AIFeatureGate
@@ -39,6 +39,8 @@ def parse_event(event: dict[str, JsonValue]) -> InboundEvent:
 
 
 async def member_forward_body(service: MemberForwardService, event: dict[str, JsonValue]) -> str:
+    if channel_hold.blocked("whatsapp"):
+        return "ignored"
     try:
         parsed = parse_event(event)
     except ValidationError:

@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import select
 
 from app.clients.messaging.fake import FakeMessagingSender
@@ -22,6 +23,8 @@ from app.services.outbox_dispatcher import OutboxDispatcher
 from tests.integration.conftest import Workspace
 from tests.integration.messages.support import API, Buyer, buyer, ok, shipment, system, thread
 from tests.synthetic_documents import pdf
+
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
 
 MESSAGES = f"{API}/messages"
 

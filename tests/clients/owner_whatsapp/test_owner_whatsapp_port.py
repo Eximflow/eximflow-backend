@@ -20,6 +20,8 @@ from app.core.constants import AppEnv
 from app.core.exceptions import ConfigError
 from app.core.owner_whatsapp_constants import InboundKind
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 
 def _settings(**values: object) -> Settings:
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]

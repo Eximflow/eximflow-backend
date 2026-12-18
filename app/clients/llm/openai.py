@@ -42,6 +42,7 @@ from app.clients.llm.base import (
     BatchPoll,
     BatchState,
     BatchSubmission,
+    BatchSubmissionUnknownError,
     ImagePart,
     LLMMessage,
     LLMProviderError,
@@ -195,7 +196,10 @@ class OpenAIProvider:
                 expires_after={"anchor": "created_at", "seconds": BATCH_INPUT_TTL_S},
                 timeout=BATCH_HTTP_TIMEOUT_S,
             )
-            batch = await self._client.batches.create(
+        except openai.APIError as exc:
+            raise _map_error(exc, model) from exc
+        try:
+            batch = await self._client.with_options(max_retries=0).batches.create(
                 input_file_id=uploaded.id,
                 endpoint=BATCH_ENDPOINT,
                 completion_window="24h",
@@ -203,9 +207,20 @@ class OpenAIProvider:
                 output_expires_after={"anchor": "created_at", "seconds": BATCH_OUTPUT_TTL_S},
                 timeout=BATCH_HTTP_TIMEOUT_S,
             )
-        except openai.APIError as exc:
-            raise _map_error(exc, model) from exc
-        return BatchSubmission(self.name, model, batch.id, batch._request_id)
+        except openai.APIStatusError as exc:
+            # A gateway failure can follow acceptance. Only fall back on explicit rejection.
+            if 400 <= exc.status_code < 500 and exc.status_code not in (408, 409):
+                raise _map_error(exc, model) from exc
+            raise BatchSubmissionUnknownError(
+                self.name, model, f"HTTP {exc.status_code}", request_id=exc.request_id
+            ) from exc
+        except Exception as exc:
+            # Includes connection loss and unreadable responses to the creation POST.
+            raise BatchSubmissionUnknownError(self.name, model, type(exc).__name__) from exc
+        batch_id = getattr(batch, "id", None)
+        if not isinstance(batch_id, str) or not batch_id.strip():
+            raise BatchSubmissionUnknownError(self.name, model, "missing batch id")
+        return BatchSubmission(self.name, model, batch_id, getattr(batch, "_request_id", None))
 
     async def collect_batch[T: BaseModel](
         self, batch_id: str, model: str, output_type: type[T]
@@ -244,7 +259,20 @@ class OpenAIProvider:
         await self._client.close()
 
 
+def _strip_ref_descriptions(node: Any) -> None:
+    # OpenAI rejects description siblings on references in strict decoding.
+    if isinstance(node, dict):
+        if isinstance(node.get("$ref"), str):
+            node.pop("description", None)
+        for child in node.values():
+            _strip_ref_descriptions(child)
+    elif isinstance(node, list):
+        for item in node:
+            _strip_ref_descriptions(item)
+
+
 def _text_format(request: LLMRequest, schema: dict[str, Any]) -> dict[str, Any]:
+    _strip_ref_descriptions(schema)
     return {
         "format": {
             "type": "json_schema",

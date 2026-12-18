@@ -292,6 +292,7 @@ class CompanyBankAccountRead(_BankRead):
 
 
 class PartyBankAccountRead(_BankRead):
+    created_by: uuid.UUID | None
     party_id: uuid.UUID
     verification_status: BankVerificationStatus
     verified_by: uuid.UUID | None
@@ -300,6 +301,7 @@ class PartyBankAccountRead(_BankRead):
     verification_note: str | None
     details_changed_by: uuid.UUID
     details_changed_at: datetime
+    cooling_ends_at: datetime
     # Changed within the cooling period: payments wait even when verified.
     recently_changed: bool
     # Payments may go to this account now.

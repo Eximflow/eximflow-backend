@@ -29,6 +29,8 @@ from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.pricing_constants import PriceHistoryKind
 from app.models.orders import Quotation, QuotationLine, SalesOrder, SalesOrderLine
 from app.models.party import Party
+from app.models.tenant import Tenant
+from app.models.user import User
 
 
 @dataclass(frozen=True)
@@ -131,11 +133,12 @@ def _sales_orders(f: PriceHistoryFilter) -> Select[*tuple[Any, ...]]:
 
 
 class PriceHistoryRepository:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, user_id: uuid.UUID, tenant_id: uuid.UUID) -> None:
         self.db = db
+        self.user_id = user_id
+        self.tenant_id = tenant_id
 
-    @staticmethod
-    def _union(f: PriceHistoryFilter) -> Any:
+    def _union(self, f: PriceHistoryFilter) -> Any:
         parts = []
         if f.kind in (None, PriceHistoryKind.QUOTATION):
             parts.append(_quotations(f))
@@ -147,10 +150,16 @@ class PriceHistoryRepository:
             where.append(u.c.buyer_id == f.buyer_id)
         if f.currency is not None:
             where.append(u.c.currency == f.currency)
-        if f.priced_from is not None:
-            where.append(func.date(u.c.priced_at) >= f.priced_from)
-        if f.priced_to is not None:
-            where.append(func.date(u.c.priced_at) <= f.priced_to)
+        if f.priced_from is not None or f.priced_to is not None:
+            # Match the calendar day displayed by DateText, including profile overrides.
+            profile = select(User.timezone).where(User.id == self.user_id).scalar_subquery()
+            company = select(Tenant.timezone).where(Tenant.id == self.tenant_id).scalar_subquery()
+            zone = func.coalesce(func.nullif(profile, ""), company, "UTC")
+            day = func.date(func.timezone(zone, u.c.priced_at))
+            if f.priced_from is not None:
+                where.append(day >= f.priced_from)
+            if f.priced_to is not None:
+                where.append(day <= f.priced_to)
         return u, where
 
     async def page(

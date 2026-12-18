@@ -969,6 +969,16 @@ class IntakeGraph:
                 continue
             if open_c.involves_document and st.msg.attachment_count == 0:
                 continue
+            original = await repos.lookup.message(open_c.message_id)
+            received = await repos.lookup.later_inbound(
+                thread.id,
+                original.created_at if original else open_c.created_at,
+                with_attachments=open_c.involves_document,
+                sent_after=original.sent_at if original else None,
+                candidate_id=st.message_id,
+            )
+            if received is None:
+                continue
             chased = open_c.status != CommitmentStatus.OPEN.value
             open_c.status = CommitmentStatus.FULFILLED.value
             open_c.resolved_at = clock.now()

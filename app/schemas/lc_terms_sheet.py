@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from app.core.sell_constants import DeviationSeverity, TermSource, TermsSheetStatus
 from app.rules.lc.terms_sheet import LcTermsSheetTerms
@@ -21,6 +21,9 @@ class LcTermsSheetCreate(StrictModel):
     """Prepare (or prepare again) the order's terms sheet; everything else comes from the order,
     the rule packs and UCP 600 defaults."""
 
+    expected_revision: int | None = Field(
+        default=None, ge=0, description="Last revision seen, or zero for the first draft."
+    )
     port_of_loading: Port | None = None
     port_of_discharge: Port | None = None
     notes: Notes | None = None

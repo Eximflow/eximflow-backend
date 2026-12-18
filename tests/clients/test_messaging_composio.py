@@ -32,6 +32,8 @@ from app.core.constants import AppEnv, Channel
 from app.core.integration_constants import IntegrationProvider
 from app.core.tenancy import TenantContext
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 TENANT = uuid.uuid4()
 CONN = uuid.uuid4()
 

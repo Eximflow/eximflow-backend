@@ -123,6 +123,7 @@ class Reader[OutputT: BaseModel]:
         shipment_id: uuid.UUID | None = None,
         prompt_vars: Mapping[str, str] | None = None,
         required: Collection[str] = (),
+        exclude_family: str | None = None,
     ) -> RouterResult[OutputT]:
         """`prompt_vars` fill the system prompt's placeholders and must come from trusted sources
         (registries, master data), never from the untrusted items. `required` names keys that
@@ -136,4 +137,5 @@ class Reader[OutputT: BaseModel]:
             meta=RunContext(workflow=workflow, node=node, input_refs=refs, shipment_id=shipment_id),
             prompt_vars=prompt_vars,
             required=required,
+            exclude_family=exclude_family,
         )

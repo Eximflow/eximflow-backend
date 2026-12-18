@@ -10,11 +10,24 @@ Creating actions accept an `Idempotency-Key`.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 
 from app.api.deps import (
+    get_file_service,
     get_idempotency_service,
     get_purchase_order_service,
     get_quotation_service,
@@ -23,6 +36,8 @@ from app.api.deps import (
     require,
 )
 from app.api.screens import screens
+from app.api.uploads import read_capped
+from app.core.config import get_settings
 from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
 from app.core.masters_constants import CreditHoldStatus
@@ -36,10 +51,13 @@ from app.core.order_constants import (
 )
 from app.core.permissions import Permission
 from app.core.rules_constants import TransportMode
+from app.core.subjects import SubjectType
 from app.schemas.buying import PurchaseOrderRequirements
+from app.schemas.document import DocumentUploadMeta, UploadedFile
 from app.schemas.orders import (
     AcceptResult,
     Board,
+    PoNumber,
     ProformaIssue,
     PurchaseOrderCreate,
     PurchaseOrderDetail,
@@ -69,6 +87,7 @@ from app.schemas.orders import (
     SalesOrderUpdate,
 )
 from app.schemas.pagination import Page
+from app.services.file_service import FileService
 from app.services.idempotency_service import IdempotencyService
 from app.services.order_support import BOARD_PER_GROUP
 from app.services.purchase_order_service import PurchaseOrderService
@@ -596,6 +615,39 @@ async def get_sales_order(
     service: SalesOrderService = Depends(get_sales_order_service),
 ) -> SalesOrderDetail:
     result = await service.get(sales_order_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
+    "/sales-orders/{sales_order_id}/buyer-po",
+    response_model=SalesOrderDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("SO-03"),
+)
+async def attach_buyer_po(
+    sales_order_id: uuid.UUID,
+    response: Response,
+    file: Annotated[UploadFile, File()],
+    customer_po_number: Annotated[PoNumber, Form()],
+    customer_po_date: Annotated[date | None, Form()] = None,
+    label: Annotated[str | None, Form(max_length=120)] = None,
+    if_match: IfMatch = None,
+    orders: SalesOrderService = Depends(get_sales_order_service),
+    files: FileService = Depends(get_file_service),
+) -> SalesOrderDetail:
+    data = await read_capped(file, get_settings().document_max_bytes)
+    change = SalesOrderUpdate(
+        customer_po_number=customer_po_number, customer_po_date=customer_po_date
+    )
+    result = await orders.update(sales_order_id, change, expected_version=parse_if_match(if_match))
+    await files.upload(
+        SubjectType.SALES_ORDER,
+        sales_order_id,
+        label=label,
+        meta=DocumentUploadMeta(),
+        file=UploadedFile(file.filename, file.content_type, data),
+    )
     response.headers["ETag"] = etag_for(result.version)
     return result
 

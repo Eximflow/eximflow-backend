@@ -49,6 +49,7 @@ class IdempotencyService:
         status: int,
         call: Callable[[], Awaitable[T]],
         model: type[T],
+        serialize: bool = False,
         reload: Callable[[uuid.UUID], Awaitable[T]] | None = None,
     ) -> T:
         if key is None:
@@ -56,6 +57,8 @@ class IdempotencyService:
         key = key.strip()
         if not key or len(key) > MAX_KEY_LENGTH:
             raise BadRequestError("Idempotency-Key must be 1-200 characters.")
+        if serialize:
+            await self._records.lock_key(self._ctx.tenant_id, key)
         fingerprint = request_hash(method, path, body)
         now = clock.now()
         existing = await self._records.find_live(key, now=now)

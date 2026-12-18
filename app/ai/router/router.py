@@ -74,6 +74,7 @@ from app.clients.llm.base import (
     BatchItemResult,
     BatchState,
     BatchSubmission,
+    BatchSubmissionUnknownError,
     ContentPart,
     ImagePart,
     LLMMessage,
@@ -130,6 +131,7 @@ VALIDATION_FEEDBACK = (
 
 
 class Reason:
+    SUBMISSION_UNKNOWN = "submission_unknown"
     RATE_LIMITED = "rate_limited"
     BUDGET_EXHAUSTED = "budget_exhausted"
     BUDGET_STORE_UNAVAILABLE = "budget_store_unavailable"
@@ -1047,6 +1049,8 @@ class ModelRouter:
                     await self._failed_call(
                         state, spec, model_id, purpose, exc, _ms(started), count_health=False
                     )
+                if isinstance(exc, BatchSubmissionUnknownError | TimeoutError):
+                    return "needs_review", Reason.SUBMISSION_UNKNOWN, None, None, None
                 continue
             self._health.record_success(spec.provider)
             return "submitted", None, None, submission, purpose
@@ -1224,10 +1228,19 @@ class ModelRouter:
                 reason, retry = Reason.PROVIDERS_UNAVAILABLE, DEFAULT_RETRY_AFTER_S
         cost = call_cost(spec, usage, batch=True)
         provider_ref = f"{ticket.batch_id}/{request_id or item.custom_id}"[:200]
-        claimed = await self._recorder.finish_run_if_running(
-            ctx,
-            ref,
-            AIRunFinish(
+        await self._record_call(
+            state,
+            spec,
+            ticket.model,
+            ticket.purpose,
+            call_status,
+            usage,
+            latency_ms,
+            request_id=provider_ref,
+            error=error,
+            output=raw,
+            cost=cost,
+            finish=AIRunFinish(
                 status=run_status,
                 finished_at=clock.now(),
                 reason=reason,
@@ -1243,25 +1256,6 @@ class ModelRouter:
                 latency_ms=latency_ms,
             ),
         )
-        if claimed:
-            await self._record_call(
-                state,
-                spec,
-                ticket.model,
-                ticket.purpose,
-                call_status,
-                usage,
-                latency_ms,
-                request_id=provider_ref,
-                error=error,
-                output=raw,
-                cost=cost,
-            )
-        else:
-            state.usage, state.cost = usage, cost
-            state.attempts.append(
-                Attempt(ticket.model, spec.provider, ticket.purpose, call_status, error)
-            )
         return RouterResult(
             status=run_status,
             output=output,
@@ -1678,6 +1672,7 @@ class ModelRouter:
         error: str | None = None,
         output: str | None = None,
         cost: Decimal | None = None,
+        finish: AIRunFinish | None = None,
     ) -> None:
         """One `llm_calls` row, spend and trace. `cost` overrides token pricing (batch prices,
         per-minute speech); speech calls carry no tokens."""
@@ -1687,36 +1682,40 @@ class ModelRouter:
         state.usage = state.usage + usage
         state.cost += cost
         state.attempts.append(Attempt(model_id, spec.provider, purpose, status, error))
+        call = LLMCallCreate(
+            ai_run_id=state.ref.id,
+            created_at=clock.now(),
+            task=state.task_name,
+            attempt=state.calls,
+            purpose=purpose,
+            status=status,
+            model=model_id,
+            provider=spec.provider,
+            prompt_id=state.prompt.id,
+            prompt_version=state.prompt.version,
+            input_tokens=usage.input_tokens,
+            cached_input_tokens=usage.cached_input_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
+            output_tokens=usage.output_tokens,
+            cost_usd=cost,
+            latency_ms=latency_ms,
+            provider_request_id=request_id,
+            error=error,
+            trace_id=state.trace_id,
+        )
+        # Commit the batch result and its usage together. Only the winner emits metrics.
+        if finish is not None and not await self._recorder.finish_run_if_running(
+            state.ctx, state.ref, finish, call
+        ):
+            return
         metrics.record_ai_cost(state.ctx.tenant_id, cost, task=state.task_name)
         try:
             await self._budget.record_spend(state.ctx.tenant_id, cost)
         except BudgetStoreUnavailableError:
             # llm_calls stays the source of truth for spend; the counter catches up next call.
             log.warning("ai_budget_record_failed", task=state.task_name)
-        await self._recorder.record_call(
-            state.ctx,
-            LLMCallCreate(
-                ai_run_id=state.ref.id,
-                created_at=clock.now(),
-                task=state.task_name,
-                attempt=state.calls,
-                purpose=purpose,
-                status=status,
-                model=model_id,
-                provider=spec.provider,
-                prompt_id=state.prompt.id,
-                prompt_version=state.prompt.version,
-                input_tokens=usage.input_tokens,
-                cached_input_tokens=usage.cached_input_tokens,
-                cache_write_tokens=usage.cache_write_tokens,
-                output_tokens=usage.output_tokens,
-                cost_usd=cost,
-                latency_ms=latency_ms,
-                provider_request_id=request_id,
-                error=error,
-                trace_id=state.trace_id,
-            ),
-        )
+        if finish is None:
+            await self._recorder.record_call(state.ctx, call)
         self._trace(state, model_id, spec, purpose, status, usage, cost, latency_ms, error, output)
 
     def _trace(

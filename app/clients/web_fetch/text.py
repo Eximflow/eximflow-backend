@@ -11,6 +11,7 @@ from html.parser import HTMLParser
 
 import pypdfium2 as pdfium
 
+from app.clients.rendering.pdfium import serialized_pdf
 from app.clients.web_fetch.base import ContentKind
 
 _SPACES = re.compile(r"\s+")
@@ -64,6 +65,7 @@ def _decode(body: bytes, charset: str | None) -> str:
         return body.decode("utf-8", errors="replace")
 
 
+@serialized_pdf
 def _pdf_text(body: bytes) -> str:
     try:
         doc = pdfium.PdfDocument(body)

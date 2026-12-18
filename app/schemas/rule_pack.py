@@ -146,6 +146,7 @@ class RuleSuggestionCreate(StrictModel):
 
 
 class RuleSuggestionAccept(StrictModel):
+    edited_rule: RuleSpec | None = None
     # Required when the suggestion doesn't name a pack.
     rule_pack_id: uuid.UUID | None = None
     note: Notes | None = None

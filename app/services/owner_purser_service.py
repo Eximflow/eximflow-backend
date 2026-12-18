@@ -43,7 +43,7 @@ from app.ai.purser.tools import RecordRef, permitted_tools
 from app.ai.router.router import ModelRouter, RunContext
 from app.clients.queue.base import TaskQueue
 from app.clients.stream.base import StreamMessage
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import RiskFlag
 from app.core.constants import ActorType, TaskQueueName
@@ -326,6 +326,8 @@ class OwnerPurserService:
         voice: bool = False,
     ) -> AnswerOutcome:
         """Answer one message from the member's linked number in `ctx`'s workspace."""
+        if channel_hold.blocked("whatsapp"):
+            return AnswerOutcome.OFF
         question = text.strip()
         key = reply_key(message_key)
         member = await self._member(ctx, user_id, user_channel_id, key)
@@ -359,6 +361,8 @@ class OwnerPurserService:
     ) -> AnswerOutcome:
         """Answer the member's own transcribed WhatsApp voice note (drafts carry
         `voice_origin`). A party's note, or one not transcribed yet, is not a question."""
+        if channel_hold.blocked("whatsapp"):
+            return AnswerOutcome.OFF
         async with tenant_session(ctx, self._sessions) as s:
             note = await VoiceNoteRepository(s).get_note(voice_note_id)
             if (
@@ -432,17 +436,31 @@ class OwnerPurserService:
         """The member-channel's conversation: created once, reopened if archived."""
         user = member.user
         conversation_id = bound_conversation_id(user.tenant_id, member.user_channel_id)
+        if user.entity_ids is not None:
+            scope_key = ",".join(map(str, sorted(user.entity_ids)))
+            conversation_id = uuid.uuid5(conversation_id, scope_key)
         archived = False
         async with tenant_session(human_ctx(user), self._sessions) as s:
             await OwnerPurserRepository(s).lock(f"owner-purser:{conversation_id}")
             conversations = PurserConversationRepository(s)
-            conversation = await conversations.get_for_user(conversation_id, user.user_id)
+            conversation = await conversations.get_for_user(
+                conversation_id, user.user_id, access_key=user.purser_access_key
+            )
+            if conversation is None and await conversations.get(conversation_id) is not None:
+                conversation_id = uuid.uuid5(conversation_id, user.purser_access_key)
+                conversation = await conversations.get_for_user(
+                    conversation_id, user.user_id, access_key=user.purser_access_key
+                )
             if conversation is None:
                 await conversations.add(
                     PurserConversation(
                         id=conversation_id,
                         tenant_id=user.tenant_id,
                         user_id=user.user_id,
+                        entity_access=sorted(user.entity_ids)
+                        if user.entity_ids is not None
+                        else None,
+                        access_key=user.purser_access_key,
                         title=OWNER_PURSER["conversation_title"],
                         status=ConversationStatus.ACTIVE.value,
                         message_count=0,
@@ -496,6 +514,8 @@ def _queue() -> TaskQueue:
 
 
 async def queue_voice_question(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> bool:
+    if channel_hold.blocked("whatsapp"):
+        return False
     """The member's own WhatsApp voice note was transcribed: once this commits, queue Purser's
     answer to it (`voice_origin` drafts). A party's note, an app upload or an untrusted one is
     not a question for Purser. Returns whether a task was queued."""

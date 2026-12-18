@@ -110,7 +110,10 @@ def make_commitment_check(
         promise_message = await repos.lookup.message(commitment.message_id)
         after = promise_message.created_at if promise_message else commitment.created_at
         received = await repos.lookup.later_inbound(
-            commitment.thread_id, after, with_attachments=commitment.involves_document
+            commitment.thread_id,
+            after,
+            with_attachments=commitment.involves_document,
+            sent_after=promise_message.sent_at if promise_message else None,
         )
         events = EventRepository(uow.timers.db)
         if received is not None:

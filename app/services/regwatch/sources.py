@@ -38,7 +38,7 @@ from app.schemas.regwatch import (
     schedule_text,
 )
 from app.services.platform_ops_service import PlatformOpsService
-from app.services.regwatch import CHECK_TIMER, SOURCE_SUBJECT
+from app.services.regwatch import CHECK_TIMER, COLLECT_TIMER, SNAPSHOT_SUBJECT, SOURCE_SUBJECT
 from app.services.regwatch.targets import known_pack
 
 log = get_logger("regwatch")
@@ -221,7 +221,11 @@ class RegSourceService:
                 pack=pack.strip().upper() if pack else None,
                 source_id=source_id,
             )
-            counts = await repo.proposal_counts([snap.id for snap, _ in rows])
+            ids = [snap.id for snap, _ in rows]
+            counts = await repo.proposal_counts(ids)
+            parked = await TimerRepository(db).parked_submission_stages(
+                COLLECT_TIMER, SNAPSHOT_SUBJECT, ids
+            )
             out = []
             for snap, src in rows:
                 out.append(
@@ -237,6 +241,7 @@ class RegSourceService:
                         size_bytes=snap.size_bytes,
                         previous_snapshot_id=snap.diff_from,
                         proposal_count=counts.get(snap.id, 0),
+                        reconciliation_stage=parked.get(snap.id),
                     )
                 )
             return out

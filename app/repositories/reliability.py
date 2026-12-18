@@ -28,6 +28,21 @@ def _tenant_held(tenant_id: InstrumentedAttribute[uuid.UUID]) -> ColumnElement[b
 class OutboxRepository(BaseRepository[OutboxItem]):
     model = OutboxItem
 
+    async def delivery_states(
+        self, ids: set[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[str, datetime | None]]:
+        if not ids:
+            return {}
+        rows = await self.db.execute(
+            select(OutboxItem.id, OutboxItem.status, OutboxItem.not_before).where(
+                OutboxItem.id.in_(ids)
+            )
+        )
+        return {
+            item_id: (status, hold if status == OutboxStatus.PENDING else None)
+            for item_id, status, hold in rows
+        }
+
     async def enqueue(
         self,
         *,
@@ -208,6 +223,64 @@ class OutboxRepository(BaseRepository[OutboxItem]):
 class TimerRepository(BaseRepository[Timer]):
     model = Timer
 
+    async def try_claim_timer_step(self, key: str) -> bool:
+        """Hold a nonblocking claim until the caller's transaction ends."""
+        stmt = select(func.pg_try_advisory_xact_lock(func.hashtextextended(key, 0)))
+        return bool(await self.db.scalar(stmt))
+
+    async def parked_submission_stages(
+        self, kind: str, subject_type: str, ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        if not ids:
+            return {}
+        stage = Timer.payload["stage"].astext
+        stmt = select(Timer.subject_id, stage).where(
+            Timer.kind == kind,
+            Timer.subject_type == subject_type,
+            Timer.subject_id.in_(ids),
+            Timer.status == TimerStatus.PARKED.value,
+            Timer.payload["awaiting_ticket"].as_boolean().is_(True),
+            stage.in_(["relevance", "extract", "second"]),
+        )
+        return {sid: value for sid, value in await self.db.execute(stmt)}
+
+    async def unresolved_submission(self, key: str) -> bool:
+        stmt = select(Timer.id).where(
+            Timer.dedupe_key == key, Timer.payload["awaiting_ticket"].as_boolean().is_(True)
+        )
+        return await self.db.scalar(stmt) is not None
+
+    async def clear_submission(self, key: str) -> None:
+        await self.db.execute(
+            update(Timer)
+            .where(Timer.dedupe_key == key, Timer.payload["awaiting_ticket"].as_boolean().is_(True))
+            .values(status=TimerStatus.CANCELLED.value, dedupe_key=None)
+        )
+
+    async def attach_ticket(self, key: str, payload: dict[str, Any], due_at: datetime) -> bool:
+        stmt = (
+            update(Timer)
+            .where(
+                Timer.dedupe_key == key,
+                Timer.payload["awaiting_ticket"].as_boolean().is_(True),
+                Timer.status.in_([TimerStatus.PENDING.value, TimerStatus.PARKED.value]),
+            )
+            .values(
+                payload=payload,
+                status=TimerStatus.PENDING.value,
+                attempts=0,
+                last_error=None,
+                due_at=due_at,
+            )
+            .returning(Timer.id)
+        )
+        return await self.db.scalar(stmt) is not None
+
+    async def has_scheduled(self, keys: list[str]) -> bool:
+        """Include fired timers so redelivered work cannot replace an existing step."""
+        stmt = select(Timer.id).where(Timer.dedupe_key.in_(keys)).limit(1)
+        return (await self.db.scalar(stmt)) is not None
+
     async def schedule(
         self,
         *,
@@ -344,6 +417,13 @@ class TimerRepository(BaseRepository[Timer]):
 
 class IdempotencyRepository(BaseRepository[IdempotencyRecord]):
     model = IdempotencyRecord
+
+    async def lock_key(self, tenant_id: uuid.UUID, key: str) -> None:
+        """Serialize retries until the first transaction commits its response."""
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"idempotency:{tenant_id}:{key}"},
+        )
 
     async def find_live(self, key: str, *, now: datetime) -> IdempotencyRecord | None:
         stmt = select(IdempotencyRecord).where(

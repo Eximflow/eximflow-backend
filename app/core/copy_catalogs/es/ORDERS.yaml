@@ -20,7 +20,7 @@ pricing_incomplete: "Complete los precios antes de enviar. Todavía falta: {miss
 quotation_expired: "Esta cotización venció el {date}. Revísela antes de aceptarla."
 lines_need_products: "Asocie cada línea a un producto antes de aceptar."
 revise_from: "Solo se puede revisar una cotización enviada, rechazada o vencida."
-no_lines_for_purchase: "Ninguna línea está lista para órdenes de compra. Asigne a cada línea un proveedor y un costo."
+no_lines_for_purchase: "Ninguna línea seleccionada está lista para una orden de compra. Actualice el pedido de venta para ver qué líneas siguen disponibles."
 lines_need_costs: "Agregue un costo de proveedor a cada línea que tenga proveedor."
 advance_both: "Indique el anticipo como porcentaje o como importe, no ambos."
 advance_too_large: "El anticipo no puede superar el total del pedido."

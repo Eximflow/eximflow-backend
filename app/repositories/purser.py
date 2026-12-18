@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -72,12 +72,19 @@ def _like(q: str) -> str:
 class PurserConversationRepository(BaseRepository[PurserConversation]):
     model = PurserConversation
 
-    async def get_for_user(
-        self, conversation_id: uuid.UUID, user_id: uuid.UUID, *, lock: bool = False
-    ) -> PurserConversation | None:
-        stmt = select(PurserConversation).where(
-            PurserConversation.id == conversation_id, PurserConversation.user_id == user_id
+    def _visible(self, user_id: uuid.UUID, access_key: str) -> Select[PurserConversation]:
+        scope = entity_scope(self.db.sync_session)
+        snapshot = None if scope is None else sorted(scope)
+        return select(PurserConversation).where(
+            PurserConversation.user_id == user_id,
+            PurserConversation.entity_access == snapshot,
+            PurserConversation.access_key == access_key,
         )
+
+    async def get_for_user(
+        self, conversation_id: uuid.UUID, user_id: uuid.UUID, *, access_key: str, lock: bool = False
+    ) -> PurserConversation | None:
+        stmt = self._visible(user_id, access_key).where(PurserConversation.id == conversation_id)
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalars().first()
@@ -86,11 +93,12 @@ class PurserConversationRepository(BaseRepository[PurserConversation]):
         self,
         user_id: uuid.UUID,
         *,
+        access_key: str,
         cursor: str | None,
         limit: int | None,
         include_archived: bool = False,
     ) -> tuple[builtins.list[PurserConversation], str | None]:
-        stmt = select(PurserConversation).where(PurserConversation.user_id == user_id)
+        stmt = self._visible(user_id, access_key)
         if not include_archived:
             stmt = stmt.where(PurserConversation.status == ConversationStatus.ACTIVE.value)
         return await self.page(

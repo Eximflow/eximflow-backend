@@ -51,10 +51,20 @@ class AIRunService:
                 raise NotFoundError("AI run not found", context={"run_id": str(ref.id)})
 
     async def finish_run_if_running(
-        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+        self,
+        ctx: TenantContext,
+        ref: AIRunRef,
+        finish: AIRunFinish,
+        call: LLMCallCreate | None = None,
     ) -> bool:
         async with self._scope(ctx) as repos:
-            return await repos.runs.finish(ref, finish, only_running=True)
+            if not await repos.runs.finish(ref, finish, only_running=True):
+                return False
+            if call is not None:
+                if call.ai_run_id != ref.id:
+                    raise ValueError("Call belongs to a different run")
+                await repos.calls.create(call, ctx.tenant_id)
+            return True
 
     async def feature_decision(self, ctx: TenantContext, feature: AIFeature) -> FeatureDecision:
         """The router's backstop (ADR 0080): is this AI feature on for the workspace? No query

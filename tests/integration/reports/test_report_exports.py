@@ -255,7 +255,15 @@ async def test_the_job_uses_the_requesters_current_role_and_downloads_are_rechec
     costly = await _export(client, finance, {"report": "order-book", "format": "csv"})
     await run_export(ws, storage, costly["id"])
     assert (await client.get(f"{EXPORTS}/{costly['id']}", headers=finance)).status_code == 200
+    link = (await client.get(f"{EXPORTS}/{costly['id']}", headers=finance)).json()["download_url"]
+    assert link == f"/exports/{costly['id']}/download"
+    path = f"{EXPORTS}/{costly['id']}/download"
+    before = await client.get(path, headers=finance)
+    assert before.status_code == 200
+    assert before.content
+    assert "no-store" in before.headers["cache-control"]
     await _member(ws, finance, "role = :r", r=Role.VIEWER.value)
+    assert (await client.get(path, headers=finance)).status_code == 403
     refused = await client.get(f"{EXPORTS}/{costly['id']}", headers=finance)
     assert refused.status_code == 403
     assert refused.json()["details"]["code"] == "costs_hidden"
@@ -375,7 +383,7 @@ async def test_report_retention_bounds_downloads_even_if_cleanup_is_late(
         assert result["status"] == "ready"
         assert datetime.fromisoformat(result["expires_at"]) == deadline
         assert datetime.fromisoformat(result["download_expires_at"]) == deadline
-        assert "?expires=1&" in result["download_url"]
+        assert result["download_url"].endswith("/download")
         assert await storage.get(ctx, key)
         assert (await client.get(path, headers=other_ws.headers())).status_code == 404
 

@@ -106,7 +106,7 @@ def _units() -> frozenset[str]:
 _UNIT_WORDS = {
     "kg": "KGM", "kgs": "KGM", "kilogram": "KGM", "g": "GRM", "gram": "GRM", "mt": "TNE",
     "ton": "TNE", "tonne": "TNE", "l": "LTR", "litre": "LTR", "liter": "LTR", "m": "MTR",
-    "meter": "MTR", "metre": "MTR", "pcs": "H87", "pc": "H87", "piece": "H87", "nos": "H87",
+    "meter": "MTR", "metre": "MTR", "pcs": "H87", "pc": "H87", "piece": "H87", "pieces": "H87", "nos": "H87",
     "each": "H87", "ea": "H87", "unit": "C62", "lb": "LBR", "lbs": "LBR", "sqm": "MTK",
     "m2": "MTK", "cbm": "MTQ", "m3": "MTQ", "box": "BX", "carton": "CT", "set": "SET",
     "pair": "PR", "dozen": "DZN",
@@ -122,6 +122,12 @@ def parse_country(value: str) -> str | None:
     coded = validate_country(value)
     if coded.ok and coded.value is not None:
         return coded.value
+    # Accept an invoice's name and ISO suffix only if they agree.
+    pair = re.fullmatch(r"(.+?)\s*\(\s*([A-Za-z]{2,3})\s*\)", value.strip())
+    if pair:
+        named = _countries().get(_key(pair[1]))
+        suffix = validate_country(pair[2])
+        return named if suffix.ok and named == suffix.value else None
     return _countries().get(_key(value))
 
 

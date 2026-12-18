@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import datetime
 from typing import Annotated
@@ -59,6 +61,16 @@ class CurrentUser(BaseModel):
     # --- #714 platform holds (ADR 0704): EximFlow has put the workspace on hold; every route but
     # `GET /me` and `GET /workspace/access` answers 403 `workspace_<hold>`.
     workspace_hold: PlatformHold | None = None
+
+    @property
+    def purser_access_key(self) -> str:
+        """Only reuse saved answers for the same membership and effective field access."""
+        hidden = sorted(
+            (h.field_class.value, h.resource.value if h.resource else "")
+            for h in self.policy.hidden
+        )
+        data = [str(self.membership_id), self.role.value, sorted(self.permissions), hidden]
+        return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
     @property
     def policy(self) -> AccessPolicy:
@@ -135,6 +147,7 @@ class TenantUpdate(StrictModel):
 
 
 class MeRead(BaseModel):
+    entity_ids: list[uuid.UUID] | None = None
     user_id: uuid.UUID
     email: str
     full_name: str

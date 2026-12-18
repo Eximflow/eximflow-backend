@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Final
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 
 from app.api.deps import get_automation_readiness_service, get_automation_service, require
 from app.api.screens import screens
 from app.core.approval_constants import AutomationKey
+from app.core.http import parse_if_match
 from app.core.permissions import Permission
 from app.schemas.automation import (
     AutomationRead,
@@ -73,12 +74,14 @@ async def get_automation_readiness(
 async def put_policy(
     key: AutomationKey,
     body: PolicyWrite,
+    if_match: str | None = Header(default=None),
     service: AutomationService = Depends(get_automation_service),
 ) -> PolicyRead:
     """Set an automation's level for one action and recipient class. Raising it above "always
     ask" needs the autonomy gate met on this workspace's evidence: 409 `autonomy_gate_not_met`
     names what is missing (ADR 0213). Lowering always works."""
-    return await service.put_policy(key, body)
+    expected = parse_if_match(if_match) if if_match is not None else None
+    return await service.put_policy(key, body, expected_version=expected)
 
 
 # Where app/api/v1/router.py includes this module's routers (#799).

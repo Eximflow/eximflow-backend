@@ -11,7 +11,7 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.member_whatsapp.support import global_rows, link
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("whatsapp_feature_enabled")]
 
 
 async def test_ac1_every_role_can_link(

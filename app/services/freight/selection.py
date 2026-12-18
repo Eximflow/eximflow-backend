@@ -43,7 +43,7 @@ async def handle_select_freight_quote(
     unit = TrackingUnit.on(repos.session)
     approvals = ApprovalService(ctx, unit.approvals, settings=ApprovalSettings.from_config())
     service = FreightQuoteService(ctx, unit, approvals=approvals)
-    selected = await service.apply_selection(quote_id)
+    selected = await service.apply_selection(quote_id, approval_id=item.approval_id)
     if selected is None:
         return
     try:

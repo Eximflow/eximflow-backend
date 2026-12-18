@@ -50,7 +50,7 @@ from tests.integration.approvals.conftest import (
 )
 from tests.integration.conftest import Workspace
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("whatsapp_feature_enabled")]
 
 API = "/api/v1"
 LINK = f"{API}/me/channels/whatsapp"

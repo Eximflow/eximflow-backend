@@ -38,6 +38,7 @@ from app.core.onboarding_constants import (
     SUBJECT_PROPOSAL,
     OnboardingImportStatus,
     ProposalKind,
+    ProposalSource,
     ProposalStatus,
 )
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
@@ -398,6 +399,11 @@ class OnboardingReviewService:
                     self._ensure_undecided(row)
                     if data.decision is ProposalDecision.ACCEPT:
                         self._ensure_kind(row)
+                        if row.source == ProposalSource.AI:
+                            raise ConflictError(
+                                "Review and accept this AI suggestion individually.",
+                                details={"code": "individual_review_required"},
+                            )
                         outcome = await self._accept(home_country, row, as_new=data.as_new)
                         after = outcome.status
                     else:

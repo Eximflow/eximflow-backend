@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from app.clients.channels.base import AttachmentFile
 from app.clients.messaging.base import ClaimState, SendClaim
 from app.clients.storage.base import ObjectStorage
+from app.core import channel_hold
 from app.core.constants import ActorType, Channel, OutboundSendStatus
 from app.core.integration_constants import IntegrationProvider
 from app.core.tenancy import TenantContext
@@ -119,6 +120,8 @@ class SendingConnections:
         self._sessions = sessions
 
     async def for_channel(self, tenant_id: uuid.UUID, channel: Channel) -> uuid.UUID | None:
+        if channel_hold.blocked(channel):
+            return None
         providers = CHANNEL_PROVIDERS.get(channel)
         if providers is None:
             return None

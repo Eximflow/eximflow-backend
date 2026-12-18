@@ -819,6 +819,7 @@ class SnapshotLoader:
         return LineSnap(
             line_no=line.line_no,
             description=line.description,
+            packing=line.packing if isinstance(line, PurchaseOrderLine) else None,
             hs_code=product.hs_code if product else None,
             quantity=line.quantity,
             unit=line.unit,

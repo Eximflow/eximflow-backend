@@ -56,7 +56,7 @@ from app.core.record_constants import (
     RecordTimer,
 )
 from app.core.report_constants import REPORT_EXPORT_BATCH, REPORT_PDF_MAX_ROWS, ReportKey
-from app.core.reports import CATALOGUE, report_visibility
+from app.core.reports import CATALOGUE, may_open, report_visibility
 from app.core.tenancy import TenantContext
 from app.models.export import ExportJob
 from app.repositories.activity import AuditRepository, EventRepository
@@ -69,7 +69,8 @@ from app.schemas.export import (
     ExportResourceRead,
 )
 from app.schemas.pagination import Page
-from app.services.auth_service import membership_access
+from app.services.auth_service import member_entities, membership_access
+from app.services.record_support import ensure_can_see_archived
 from app.services.report_service import PreparedReport, ReportService
 from app.services.reports.files import ReportFileBuilder, ReportLayout
 
@@ -187,7 +188,22 @@ register(
                 "created_at",
             ),
         ),
-        frozenset({"q", "role", "country", "include_inactive", "created_from", "created_to"}),
+        frozenset(
+            {
+                "q",
+                "status",
+                "role",
+                "include_archived",
+                "party_clauses",
+                "party_ids",
+                "roles_any",
+                "registrations",
+                "country",
+                "include_inactive",
+                "created_from",
+                "created_to",
+            }
+        ),
     )
 )
 register(
@@ -448,6 +464,10 @@ def _query(filters: dict[str, Any]) -> ExportQuery:
         statuses=tuple(f.status),
         customer_id=f.customer_id,
         role=f.role,
+        party_clauses=tuple((c.field, c.op, tuple(c.values)) for c in f.party_clauses),
+        party_ids=tuple(f.party_ids),
+        roles_any=tuple(f.roles_any),
+        registrations=f.registrations,
         country=f.country,
         destination_country=tuple(f.destination_country),
         etd_from=f.etd_from,
@@ -459,6 +479,7 @@ def _query(filters: dict[str, Any]) -> ExportQuery:
         trade_direction=f.trade_direction,
         created_from=f.created_from,
         created_to=f.created_to,
+        include_archived=f.include_archived,
         include_inactive=f.include_inactive,
     )
 
@@ -579,7 +600,21 @@ class ExportService:
                 details={"code": "costs_hidden", "field": "columns", "hidden": hidden},
             )
         filters = data.list_filters().model_dump(mode="json", exclude_defaults=True)
+        if data.resource == ExportResource.PARTIES:
+            ensure_can_see_archived(self._permissions, bool(filters.get("include_archived")))
+            if not filters.get("include_archived") and any(
+                c["field"] == "status" and "archived" in c["values"]
+                for c in filters.get("party_clauses", [])
+            ):
+                raise ValidationFailedError(
+                    copy.EXPORTS["unknown_filter"].format(filters="archived")
+                )
         stray = sorted(set(filters) - spec.filters)
+        if data.resource == ExportResource.PARTIES and set(filters.get("status", [])) - {
+            "active",
+            "inactive",
+        }:
+            stray.append("status")
         if stray:
             raise ValidationFailedError(
                 copy.EXPORTS["unknown_filter"].format(filters=", ".join(stray)),
@@ -593,6 +628,9 @@ class ExportService:
             )
         job = await self._exports.add(
             ExportJob(
+                entity_access=sorted(self._ctx.entity_scope)
+                if self._ctx.entity_scope is not None
+                else None,
                 tenant_id=self._ctx.tenant_id,
                 resource=data.resource.value,
                 format=data.format.value,
@@ -641,6 +679,9 @@ class ExportService:
         request = prep.request
         job = await self._exports.add(
             ExportJob(
+                entity_access=sorted(self._ctx.entity_scope)
+                if self._ctx.entity_scope is not None
+                else None,
                 tenant_id=self._ctx.tenant_id,
                 resource=ExportResource.REPORT.value,
                 report=key.value,
@@ -694,10 +735,19 @@ class ExportService:
 
     async def get(self, export_id: uuid.UUID) -> ExportRead:
         job = await self._visible(export_id)
+        if job.resource == ExportResource.PARTIES:
+            ensure_can_see_archived(self._permissions, bool(job.filters.get("include_archived")))
         now = clock.now()
         read = _read(job, now)
         if read.status != ExportStatus.READY or job.storage_key is None:
             return read
+        allowed = (
+            may_open(CATALOGUE[ReportKey(job.report)], self._permissions)
+            if job.report is not None
+            else REGISTRY[ExportResource(job.resource)].permission in self._permissions
+        )
+        if not allowed:
+            raise PermissionDeniedError(copy.RECORDS["no_access"])
         hidden = _hidden_columns(job, self._policy)
         if hidden:
             raise PermissionDeniedError(
@@ -710,12 +760,19 @@ class ExportService:
             ttl = min(ttl, timedelta(seconds=int((read.expires_at - now).total_seconds())))
             if not ttl:
                 return read
-        url = await self._storage.signed_url(
-            self._ctx, job.storage_key, ttl, download_name=job.file_name
-        )
-        read.download_url = url
+        # API-relative location. Possession of this path never grants access.
+        read.download_url = f"/exports/{job.id}/download"
         read.download_expires_at = now + ttl
         return read
+
+    async def download(self, export_id: uuid.UUID) -> bytes:
+        read = await self.get(export_id)
+        if not read.download_url:
+            raise NotFoundError(copy.EXPORTS["not_found"])
+        job = await self._visible(export_id)
+        if job.storage_key is None:
+            raise NotFoundError(copy.EXPORTS["not_found"])
+        return await self._storage.get(self._ctx, job.storage_key)
 
     async def list(self, *, cursor: str | None, limit: int | None) -> Page[ExportRead]:
         if self._ctx.actor_id is None:  # pragma: no cover - people list their exports
@@ -725,9 +782,15 @@ class ExportService:
 
     async def _visible(self, export_id: uuid.UUID) -> ExportJob:
         job = await self._exports.get(export_id)
-        if job is None or (
-            job.created_by != self._ctx.actor_id
-            and Permission.RECORDS_ARCHIVED not in self._permissions
+        scope = self._ctx.entity_scope
+        snapshot = sorted(scope) if scope is not None else None
+        if (
+            job is None
+            or job.entity_access != snapshot
+            or (
+                job.created_by != self._ctx.actor_id
+                and Permission.RECORDS_ARCHIVED not in self._permissions
+            )
         ):
             raise NotFoundError(copy.EXPORTS["not_found"], context={"export_id": str(export_id)})
         return job
@@ -759,6 +822,10 @@ class _Result:
     extension: str = ""
     # Report columns the requester may no longer see: left out of the file.
     dropped: list[str] = field(default_factory=list)
+
+
+class ExportGrewOverLimitError(Exception):
+    """More rows now match the query than were permitted at submission."""
 
 
 class ExportRefusedError(Exception):
@@ -810,6 +877,18 @@ class ExportJobs:
             resource, fmt = ExportResource(job.resource), ExportFormat(job.format)
             filters, columns = dict(job.filters), list(job.columns)
             requested_by = job.created_by
+            member = await u.memberships.get_by_user(requested_by) if requested_by else None
+            active = member is not None and member.status == MembershipStatus.ACTIVE.value
+            current = None
+            list_allowed = False
+            if active and member is not None:
+                current, _ = await member_entities(u.exports.db, member)
+                if job.report is None:
+                    policy, _ = await membership_access(u.custom_roles, member)
+                    list_allowed = REGISTRY[
+                        resource
+                    ].permission in policy.permissions and not _hidden_columns(job, policy)
+            original = None if job.entity_access is None else frozenset(job.entity_access)
             report = (
                 _ReportJob(
                     ReportKey(job.report),
@@ -824,15 +903,39 @@ class ExportJobs:
             )
         label = _label(resource, report.key.value if report else None)
         try:
+            if not active or original != current:
+                raise ExportRefusedError("requester_scope_changed")
+            if ctx.entity_scope is not None and ctx.entity_scope != current:
+                raise ExportRefusedError("queue_scope_changed")
+            ctx = ctx.model_copy(update={"entity_scope": current})
             if report is not None:
                 result = await self._write_report(ctx, fmt, report)
             else:
+                if not list_allowed:
+                    raise ExportRefusedError("requester_access_changed")
+                if resource == ExportResource.PARTIES and filters.get("include_archived"):
+                    async with self._scope(ctx) as u:
+                        policy = await _requester_policy(u, requested_by)
+                        if (
+                            not {Permission.RECORDS_ARCHIVED, REGISTRY[resource].permission}
+                            <= policy.permissions
+                        ):
+                            raise ExportRefusedError("Archived party access changed")
                 result = await self._write(ctx, resource, fmt, filters, columns)
             stamp = clock.now().strftime("%Y%m%d-%H%M")
             name = report.key.value if report is not None else resource.value
             file_name = f"{name}-{stamp}{result.extension}"
             key = f"{STORAGE_PREFIX}{export_id}{result.extension}"
             await self._storage.put(ctx, key, result.payload, result.mime_type)
+        except ExportGrewOverLimitError:
+            await self._fail(
+                ctx,
+                export_id,
+                requested_by,
+                label,
+                copy.EXPORTS["grew_over_limit"].format(limit=self._settings.max_rows),
+            )
+            return ExportStatus.FAILED.value
         except ExportRefusedError as exc:
             log.warning("export_refused", export_id=str(export_id), reason=str(exc))
             await self._fail(ctx, export_id, requested_by, label, copy.REPORTS["export_refused"])
@@ -847,6 +950,9 @@ class ExportJobs:
             job = await u.exports.get_for_update(export_id)
             assert job is not None
             job.status = ExportStatus.READY.value
+            # Download authorization must check the columns actually written.
+            if result.dropped:
+                job.columns = [key for key in job.columns if key not in result.dropped]
             job.row_count = result.rows
             job.size_bytes = len(result.payload)
             job.storage_key = key
@@ -912,9 +1018,14 @@ class ExportJobs:
                 async for batch in u.exports.stream(
                     resource,
                     _query(filters),
-                    max_rows=self._settings.max_rows,
+                    # The matching set can grow after submission. Check the same
+                    # cursor that supplies the file to avoid a second count race.
+                    max_rows=self._settings.max_rows + 1,
                     batch=self._settings.batch_size,
                 ):
+                    if result.rows + len(batch) > self._settings.max_rows:
+                        writer.close()
+                        raise ExportGrewOverLimitError
                     writer.rows([[cell(c.read(r)) for c in chosen] for r in batch])
                     result.rows += len(batch)
             writer.close()

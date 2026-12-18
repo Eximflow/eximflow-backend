@@ -98,6 +98,7 @@ async def add_proposal(
     values: dict[str, str],
     *,
     status: ProposalStatus = ProposalStatus.PROPOSED,
+    source: ProposalSource = ProposalSource.AI,
     occurrences: int = 1,
     evidence: list[dict[str, Any]] | None = None,
     errors: list[dict[str, Any]] | None = None,
@@ -109,11 +110,7 @@ async def add_proposal(
             onboarding_import_id=batch_id,
             kind=kind,
             status=status,
-            source=(
-                ProposalSource.RULES
-                if kind is ProposalKind.COMPANY_BANK_ACCOUNT
-                else ProposalSource.AI
-            ),
+            source=(ProposalSource.RULES if kind is ProposalKind.COMPANY_BANK_ACCOUNT else source),
             values=values,
             evidence=evidence or [],
             errors=errors or [],
@@ -408,15 +405,22 @@ async def test_bulk_partial_success(client: httpx.AsyncClient, ws: Workspace) ->
     assert existing.status_code == 201, existing.text
     existing_id = uuid.UUID(existing.json()["id"])
     batch_id, _ = await make_batch(ws, files=())
-    good = await add_proposal(ws, batch_id, ProposalKind.PARTY, PARTY)
+    good = await add_proposal(ws, batch_id, ProposalKind.PARTY, PARTY, source=ProposalSource.RULES)
     linked = await add_proposal(
         ws,
         batch_id,
         ProposalKind.PARTY,
         {"legal_name": "Old Buyer Synthetic Ltd", "country": "GB"},
         duplicate_of=("party", existing_id),
+        source=ProposalSource.RULES,
     )
-    bad = await add_proposal(ws, batch_id, ProposalKind.PARTY, {"legal_name": "No Country Ltd"})
+    bad = await add_proposal(
+        ws,
+        batch_id,
+        ProposalKind.PARTY,
+        {"legal_name": "No Country Ltd"},
+        source=ProposalSource.RULES,
+    )
     done = await add_proposal(
         ws, batch_id, ProposalKind.PARTY, PARTY, status=ProposalStatus.REJECTED
     )
@@ -571,7 +575,7 @@ async def test_kind_permissions_on_accept(client: httpx.AsyncClient, ws: Workspa
         ProposalKind.NUMBERING_SERIES,
         {"key": "invoice", "template": "INV/{fy}/{seq:4}"},
     )
-    party = await add_proposal(ws, batch_id, ProposalKind.PARTY, PARTY)
+    party = await add_proposal(ws, batch_id, ProposalKind.PARTY, PARTY, source=ProposalSource.RULES)
     base = f"{API}/{batch_id}/proposals"
     sales = await ws.add_member(Role.SALES)  # master:write only
     admin = await ws.add_member(Role.ADMIN)  # settings:manage, no finance:write
@@ -662,6 +666,7 @@ async def test_bulk_accept_keeps_distinct_tax_ids_separate(
             batch,
             ProposalKind.PARTY,
             {**PARTY, "legal_name": f"Northwind Synthetic {i} GmbH", "tax_id": f"DE12345678{i}"},
+            source=ProposalSource.RULES,
         )
         for i in range(2)
     ]
@@ -673,3 +678,18 @@ async def test_bulk_accept_keeps_distinct_tax_ids_separate(
     assert response.status_code == 200, response.text
     assert [row["status"] for row in response.json()["results"]] == ["created", "created"]
     assert len({(await load(ws, i)).created_record_id for i in ids}) == 2
+
+
+async def test_ai_requires_individual_review(client: httpx.AsyncClient, ws: Workspace) -> None:
+    batch, _ = await make_batch(ws, files=())
+    pid = await add_proposal(ws, batch, ProposalKind.PARTY, PARTY)
+    base = f"{API}/{batch}/proposals"
+    result = await client.post(
+        f"{base}/decide", json={"decision": "accept", "ids": [str(pid)]}, headers=ws.headers()
+    )
+    assert result.json()["results"][0]["error"]["code"] == "individual_review_required"
+    assert (await load(ws, pid)).status == "proposed"
+    accepted = await client.post(
+        f"{base}/{pid}/accept", json={}, headers={**ws.headers(), "If-Match": 'W/"1"'}
+    )
+    assert accepted.status_code == 200, accepted.text

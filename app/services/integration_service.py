@@ -22,7 +22,7 @@ from app.clients.composio.base import (
     ComposioError,
     ComposioUnavailableError,
 )
-from app.core import clock, copy
+from app.core import channel_hold, clock, copy
 from app.core.config import Settings
 from app.core.constants import ActorType, AuditAction
 from app.core.exceptions import BadRequestError, UpstreamUnavailableError
@@ -70,6 +70,8 @@ class IntegrationService:
         rows = await self._connections.list_all()
         providers = []
         for provider in IntegrationProvider:
+            if channel_hold.blocked(provider):
+                continue
             mine = [ConnectionRead.model_validate(c) for c in rows if c.provider == provider.value]
             providers.append(
                 ProviderStatus(
@@ -84,6 +86,7 @@ class IntegrationService:
         return IntegrationsRead(providers=providers)
 
     async def connect(self, provider: IntegrationProvider) -> ConnectStart:
+        channel_hold.require_available(provider)
         auth_config = self._settings.composio_auth_configs.get(provider.value)
         if not auth_config:
             raise BadRequestError(copy.INTEGRATIONS["not_configured"])
@@ -125,6 +128,7 @@ class IntegrationService:
 
     async def sync(self, provider: IntegrationProvider) -> IntegrationsRead:
         """Activate pending connections the person finished; flag broken ones."""
+        channel_hold.require_available(provider)
         for connection in await self._connections.for_provider(
             provider.value, statuses=LIVE, lock=True
         ):

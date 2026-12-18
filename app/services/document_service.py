@@ -24,6 +24,7 @@ from app.clients.queue.base import TaskQueue
 from app.clients.scanning.base import VirusScanner
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
+from app.core.compose_constants import ComposeDocType
 from app.core.constants import AuditAction, TaskQueueName
 from app.core.copy import stored_only_uploads as _stored_only_copy  # noqa: F401  (#812 keys)
 from app.core.document_constants import (
@@ -666,6 +667,14 @@ class DocumentService:
         doc = await self._require(document_id)
         ttl = self._settings.signed_url_ttl
         name = doc.original_filename
+        if (
+            doc.source == DocumentSource.GENERATED.value
+            and doc.document_type_code == ComposeDocType.SUPPLIER_PO.value
+            and doc.mime_type == "application/pdf"
+        ):
+            # Keep stored metadata stable. The signed disposition controls the browser filename.
+            stem = name[:-4] if name.lower().endswith(".pdf") else name
+            name = f"{stem}-v{doc.version}.pdf"
         if doc.mime_type in STORED_ONLY_MIME_TYPES:
             # The sniffing of these types is loose: the extension we serve is the one we detected.
             name = (

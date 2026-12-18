@@ -23,7 +23,7 @@ from pydantic import JsonValue
 
 from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.config import Settings
 from app.core.constants import ActorType, TaskQueueName
 from app.core.exceptions import BadRequestError, UnauthorizedError
@@ -184,6 +184,8 @@ class WebhookService:
             connections = IntegrationConnectionRepository(s)
             connection = await connections.get_by_account(account_id, lock=True)
             if connection is None or connection.status == ConnectionStatus.DISCONNECTED.value:
+                return WebhookEventStatus.IGNORED
+            if channel_hold.blocked(connection.provider):
                 return WebhookEventStatus.IGNORED
             now = clock.now()
             # TODO(verify): the exact type string of Composio's connection-expiry events; the docs

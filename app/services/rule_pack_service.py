@@ -436,6 +436,10 @@ class RulePackService:
             raise BadRequestError("Choose the rule pack this rule goes into.")
         pack = await self._require(pack_id, lock=True)
         rule = RuleSpec.model_validate(suggestion.proposed_rule)
+        if data.edited_rule is not None:
+            if data.edited_rule.rule_key != rule.rule_key:
+                raise BadRequestError("Keep the suggested rule key.")
+            rule = data.edited_rule
         draft = await self._draft_from_published(pack)
         rules = [rule_spec(r) for r in await self._rules.for_versions([draft.id])]
         deps = [dependency_spec(d) for d in await self._deps.for_versions([draft.id])]

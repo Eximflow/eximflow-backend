@@ -560,6 +560,7 @@ class ExtractionGraph:
             await self._reader_input(state),
             workflow=WORKFLOW,
             node="second_opinion",
+            exclude_family=state.first_provider,
             shipment_id=state.shipment_id,
             prompt_vars={
                 "document_type": self._registry.type_label(state.document_type),

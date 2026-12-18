@@ -7,10 +7,13 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.messages.support import API, buyer, ok, shipment
+
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
 
 TEMPLATES = f"{API}/message-templates"
 

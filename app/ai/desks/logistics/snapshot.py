@@ -285,6 +285,7 @@ async def _quote_facts(
     prov = _P if best.source == FreightQuoteSource.MANUAL.value else Provenance.AI_UNTRUSTED_INPUT
     src = f"freight_quote:{best.id}"
     facts["quote.id"] = fact(str(best.id), _D, src)
+    facts["quote.version"] = fact(best.version, _D, src)
     facts["quote.amount"] = fact(best.landed_amount, prov, src)
     facts["quote.currency"] = fact(best.landed_currency, prov, src)
     facts["quote.provider_party_id"] = fact(str(best.provider_party_id), _MD, src)

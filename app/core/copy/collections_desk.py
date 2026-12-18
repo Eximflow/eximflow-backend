@@ -25,14 +25,14 @@ DESK_COLLECTIONS_REMINDERS: Final[dict[str, dict[str, str]]] = {
     "due_soon": {
         "subject": "Invoice {invoice} is due on {due}",
         "body": (
-            "Dear {greeting},\n\nA quick note that invoice {invoice} for {amount} is due on "
+            "Dear {greeting},\n\nThe balance of {amount} on invoice {invoice} is due on "
             "{due}. If payment is already on its way, thank you.\n\nKind regards"
         ),
     },
     "1_30": {
         "subject": "Reminder: invoice {invoice} ({amount})",
         "body": (
-            "Dear {greeting},\n\nOur records show invoice {invoice} for {amount}, due on {due}, "
+            "Dear {greeting},\n\nThe balance of {amount} on invoice {invoice}, due on {due}, "
             "is still open ({days} days past due). Could you let us know when we can expect "
             "payment? If it has already been sent, please share the bank reference.\n\n"
             "Kind regards"
@@ -41,24 +41,24 @@ DESK_COLLECTIONS_REMINDERS: Final[dict[str, dict[str, str]]] = {
     "31_60": {
         "subject": "Overdue: invoice {invoice} ({amount}), {days} days past due",
         "body": (
-            "Dear {greeting},\n\nInvoice {invoice} for {amount} was due on {due} and is now "
+            "Dear {greeting},\n\nThe balance of {amount} on invoice {invoice} was due on {due} and is now "
             "{days} days overdue. Please arrange payment this week and send us the remittance "
             "details.\n\nRegards"
         ),
     },
     "61_90": {
-        "subject": "Second notice: invoice {invoice} ({amount}) is {days} days overdue",
+        "subject": "Payment reminder: invoice {invoice} ({amount}) is {days} days overdue",
         "body": (
-            "Dear {greeting},\n\nInvoice {invoice} for {amount}, due on {due}, is still unpaid "
-            "after {days} days. Please settle it now or tell us by return when it will be paid."
+            "Dear {greeting},\n\nThe balance of {amount} on invoice {invoice}, due on {due}, "
+            "is {days} days overdue. Please pay this balance or let us know when to expect payment."
             "\n\nRegards"
         ),
     },
     "90_plus": {
         "subject": "Final reminder: invoice {invoice} ({amount}) is {days} days overdue",
         "body": (
-            "Dear {greeting},\n\nDespite our earlier reminders, invoice {invoice} for {amount}, "
-            "due on {due}, remains unpaid after {days} days. Please settle it within 7 days or "
+            "Dear {greeting},\n\nThe balance of {amount} on invoice {invoice}, "
+            "due on {due}, is {days} days overdue. Please settle it within 7 days or "
             "contact us to agree a date.\n\nRegards"
         ),
     },

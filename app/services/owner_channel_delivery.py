@@ -29,7 +29,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from app.clients.channels.base import SendError, SendResult
 from app.clients.owner_whatsapp.base import OwnerWhatsApp, OwnerWhatsAppError, SendReceipt
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
 from app.core.copy.owner_whatsapp import OWNER_WHATSAPP
@@ -67,6 +67,8 @@ HOOK_NAME = "owner_whatsapp_alerts"
 
 async def route_alerts(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> int:
     """Queue (or hold for quiet hours) the WhatsApp alerts `event` calls for; returns how many."""
+    if channel_hold.blocked("whatsapp"):
+        return 0
     from app.services import notification_rules as nr
 
     if get_settings().owner_whatsapp_provider == "none":
@@ -184,6 +186,8 @@ def install() -> None:
 
 async def release_quiet_alert(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """The member's quiet hours ended: queue the held alert (idempotent by its key)."""
+    if channel_hold.blocked("whatsapp"):
+        return
     key = job.payload.get("idempotency_key")
     item = job.payload.get("item")
     if not isinstance(key, str) or not isinstance(item, dict):
@@ -242,6 +246,8 @@ class OwnerWhatsAppSender:
         *,
         idempotency_key: str,
     ) -> SendResult:
+        if channel_hold.blocked("whatsapp"):
+            raise SendError("channel_disabled", retryable=False, code="channel_disabled")
         try:
             item = _Item.model_validate(dict(payload))
         except ValidationError as exc:

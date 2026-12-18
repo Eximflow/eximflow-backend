@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import builtins
 import secrets
+import time
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -27,6 +28,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.ai.purser.language import base_tag, language_rule, resolve
 from app.ai.purser.planner import (
     Done,
+    PlannerEvent,
     PlannerResult,
     PlannerSettings,
     PurserPlanner,
@@ -41,7 +43,7 @@ from app.clients.llm.base import LLMMessage
 from app.clients.stream.base import StreamMessage
 from app.core import clock, copy
 from app.core.ai_features import AIFeature
-from app.core.constants import ActorType
+from app.core.constants import ActorType, MembershipStatus
 from app.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -61,6 +63,8 @@ from app.core.purser_constants import (
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker
 from app.models.purser import PurserConversation, PurserMessage
+from app.repositories.membership import MembershipRepository
+from app.repositories.platform_access import CustomRoleRepository
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
 from app.schemas.auth import CurrentUser
 from app.schemas.memory import MemoryRead
@@ -79,6 +83,7 @@ from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_settings_service import purser_allowed
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalSettings
+from app.services.auth_service import member_entities, membership_access
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.purser.toolbox import (
@@ -208,6 +213,8 @@ class PurserService:
                 PurserConversation(
                     tenant_id=user.tenant_id,
                     user_id=user.user_id,
+                    entity_access=sorted(user.entity_ids) if user.entity_ids is not None else None,
+                    access_key=user.purser_access_key,
                     title=body.title,
                     status=ConversationStatus.ACTIVE.value,
                     message_count=0,
@@ -228,7 +235,11 @@ class PurserService:
         # Owner-scoped rows are exempt from ensure_can_see_archived: members list their own.
         async with self._scope(human_ctx(user)) as r:
             rows, next_cursor = await r.conversations.for_user(
-                user.user_id, cursor=cursor, limit=limit, include_archived=include_archived
+                user.user_id,
+                access_key=user.purser_access_key,
+                cursor=cursor,
+                limit=limit,
+                include_archived=include_archived,
             )
             return ConversationPage(
                 items=[ConversationRead.model_validate(c) for c in rows], next_cursor=next_cursor
@@ -343,7 +354,7 @@ class PurserService:
         planner = PurserPlanner(self._router, toolbox, tools, settings=self._settings.planner)
         result = PlannerResult()
         seq = 0
-        async for event in planner.run(
+        events = planner.run(
             ctx,
             history=prepared.history,
             question=body.content,
@@ -354,7 +365,11 @@ class PurserService:
                 node="planner",
                 input_refs={"conversation_id": str(prepared.conversation_id)},
             ),
-        ):
+        )
+        async for event in _group_text(events):
+            if isinstance(event, (TextChunk, ToolStarted, ToolFinished)):
+                async with self._scope(ctx) as current:
+                    await self._check_active_turn(current, user)
             if isinstance(event, TextChunk):
                 seq += 1
                 await self._emit(
@@ -529,6 +544,7 @@ class PurserService:
             # The question was accepted before any archive, so the answer is stored even if the
             # conversation was archived in flight; status is left as it is.
             conversation = await self._own(r, user, prepared.conversation_id, lock=True)
+            await self._check_active_turn(r, user)
             earlier = await r.messages.for_conversation(conversation.id, last=1)
             seq = (earlier[-1].seq if earlier else prepared.seq) + 1
             message = await r.messages.add(
@@ -580,6 +596,27 @@ class PurserService:
 
     # ================================================================ helpers
 
+    async def _check_active_turn(self, r: PurserStoreRepositories, user: CurrentUser) -> None:
+        """Re-read access after model waits before exposing any more of the answer."""
+        db = r.conversations.db
+        member = await MembershipRepository(db).get_by_user(user.user_id)
+        if (
+            member is None
+            or member.id != user.membership_id
+            or member.status != MembershipStatus.ACTIVE
+            or member.role != user.role
+        ):
+            raise NotFoundError(copy.PURSER["conversation_not_found"])
+        scope, _ = await member_entities(db, member)
+        policy, _ = await membership_access(CustomRoleRepository(db), member)
+        if (
+            scope != user.entity_ids
+            or not user.permissions.issubset(policy.permissions)
+            or policy.hidden != user.hidden_fields
+        ):
+            raise NotFoundError(copy.PURSER["conversation_not_found"])
+        await self._require_role(r, user)
+
     async def _require_role(self, r: PurserStoreRepositories, user: CurrentUser) -> None:
         """#655: the workspace may restrict Purser to some roles (`purser_roles`)."""
         if not purser_allowed(await r.ai_settings.current(), user):
@@ -596,7 +633,9 @@ class PurserService:
         *,
         lock: bool = False,
     ) -> PurserConversation:
-        conversation = await r.conversations.get_for_user(conversation_id, user.user_id, lock=lock)
+        conversation = await r.conversations.get_for_user(
+            conversation_id, user.user_id, access_key=user.purser_access_key, lock=lock
+        )
         if conversation is None:
             raise NotFoundError(copy.PURSER["conversation_not_found"])
         return conversation
@@ -690,3 +729,26 @@ def _message_read(m: PurserMessage) -> PurserMessageRead:
             "created_at": m.created_at,
         }
     )
+
+
+async def _group_text(events: AsyncIterator[PlannerEvent]) -> AsyncIterator[PlannerEvent]:
+    # Send the first fragment immediately. Group bursts before the access check,
+    # flushing before tools and completion so the original event order survives.
+    pending = ""
+    last = None
+    async for item in events:
+        if isinstance(item, TextChunk):
+            pending += item.text
+            if last is not None and len(pending) < 128 and time.monotonic() - last < 0.12:
+                continue
+            yield TextChunk(pending)
+            pending = ""
+            last = time.monotonic()
+        else:
+            if pending:
+                yield TextChunk(pending)
+                pending = ""
+            last = None
+            yield item
+    if pending:
+        yield TextChunk(pending)

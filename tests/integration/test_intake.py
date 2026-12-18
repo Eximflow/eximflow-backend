@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from sqlalchemy import func, select
 
 from app.clients.composio.base import ToolResult, Tools
@@ -29,6 +30,8 @@ from tests.integration.inbox_support import (
     make_connection,
     make_party,
 )
+
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
 
 
 async def count(ws: Workspace, model: type[object]) -> int:

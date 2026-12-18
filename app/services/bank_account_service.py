@@ -705,6 +705,7 @@ class BankAccountService:
     def _party_read(self, row: PartyBankAccount, now: datetime) -> PartyBankAccountRead:
         recent = recently_changed(row.details_changed_at, self._settings.cooling, now)
         return PartyBankAccountRead(
+            created_by=row.created_by,
             **self._base_read(row),
             party_id=row.party_id,
             verification_status=BankVerificationStatus(row.verification_status),
@@ -716,6 +717,7 @@ class BankAccountService:
             verification_note=row.verification_note,
             details_changed_by=row.details_changed_by,
             details_changed_at=row.details_changed_at,
+            cooling_ends_at=row.details_changed_at + self._settings.cooling,
             recently_changed=recent,
             payable=is_payable(row, self._settings.cooling, now),
         )

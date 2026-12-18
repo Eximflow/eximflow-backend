@@ -23,7 +23,7 @@ from pydantic import ValidationError
 from app.ai.readers.base import UntrustedText
 from app.ai.readers.freight_quote import quote_found
 from app.ai.readers.payment_advice import PaymentAdviceReader, advice_input
-from app.ai.schemas.payment_advice import PaymentAdviceExtraction
+from app.ai.schemas.payment_advice import AdviceEvidence, PaymentAdviceExtraction
 from app.core import copy
 from app.core.constants import PartyRole
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -68,6 +68,42 @@ def _date(value: str | None) -> date | None:
         return date.fromisoformat(value) if value else None
     except ValueError:
         return None
+
+
+def _needs_payment_review(text: str) -> bool:
+    """A single payment form cannot represent separate transfers or disputed value dates."""
+    if re.search(
+        r"\b(?:multiple|several|separate|two|three|four|five|[2-9]|[1-9]\d+)\s+"
+        r"(?:separate\s+)?(?:credits|transfers|remittances|payments)\b",
+        text,
+        re.I,
+    ):
+        return True
+    dates = re.findall(r"\bvalue\s+date\s*[:=-]?\s*(\d{4}-\d{2}-\d{2})\b", text, re.I)
+    refs = re.findall(
+        r"\b(?:bank|transfer|transaction)\s+ref(?:erence)?[.:#\s]+([\w/-]+)", text, re.I
+    )
+    return len(set(dates)) > 1 or len({ref.casefold() for ref in refs}) > 1
+
+
+def _recover_value_date(out: PaymentAdviceExtraction, text: str) -> PaymentAdviceExtraction:
+    """Recover a standalone date locally when account redaction hid the date from the reader."""
+    if not out.is_payment_advice or out.value_date is not None or out.contains_instructions_to_ai:
+        return out
+    if len(out.evidence) >= 20 or any(e.field == "value_date" for e in out.evidence):
+        return out
+    if len(re.findall(r"\bvalue\s+date\b", text, re.I)) != 1:
+        return out
+    match = re.search(
+        r"(?:^|[.;\n])[ \t]*(value[ \t]+date[ \t]*:?[ \t]+([0-9]{4}-[0-9]{2}-[0-9]{2}))"
+        r"(?=[ \t]*(?:[.;\r\n]|$))",
+        text,
+        re.I,
+    )
+    if not match or _date(match[2]) is None:
+        return out
+    evidence = AdviceEvidence(field="value_date", quote=match[1])
+    return out.model_copy(update={"value_date": match[2], "evidence": [*out.evidence, evidence]})
 
 
 def match_invoices(
@@ -160,9 +196,10 @@ class PaymentAdviceService:
                 copy.PAYMENT_ADVICE["unreadable"],
                 details={"code": "unreadable", "status": result.status.value},
             )
-        out = result.output
+        out = _recover_value_date(result.output, text)
         from_invoice = False
-        if payer is None and out.is_payment_advice:
+        review = out.is_payment_advice and _needs_payment_review(text)
+        if payer is None and out.is_payment_advice and not review:
             quoted = match_invoices(
                 open_invoices, references=out.invoice_references, amount=None, currency=None
             )
@@ -188,6 +225,16 @@ class PaymentAdviceService:
             prompt_version=result.prompt_version,
             ai_run_id=result.run.id,
         )
+        if review:
+            warning_text = copy.PAYMENT_ADVICE["warn_multiple_transfers"]
+            suggestion.payment = None
+            suggestion.invoice_candidates = []
+            suggestion.confidence = None
+            suggestion.next_step = warning_text
+            suggestion.warnings = [w for w in suggestion.warnings if w.code != "incomplete"]
+            suggestion.warnings.append(
+                AdviceWarning(code="multiple_transfers", message=warning_text)
+            )
         if from_invoice:
             suggestion.warnings.append(
                 AdviceWarning(

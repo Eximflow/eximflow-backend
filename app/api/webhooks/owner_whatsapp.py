@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.api.deps.owner_channel import get_owner_whatsapp_inbound
 from app.api.ratelimits import webhook_limit
+from app.core import channel_hold
 from app.schemas.owner_channel import OwnerWebhookReceipt
 from app.services.owner_channel_inbound import OwnerWhatsAppInbound
 
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 async def owner_whatsapp_webhook(
     request: Request, service: OwnerWhatsAppInbound = Depends(get_owner_whatsapp_inbound)
 ) -> OwnerWebhookReceipt:
+    channel_hold.require_available("whatsapp")
     status = await service.receive(await request.body(), dict(request.headers))
     return OwnerWebhookReceipt(status=status)
 

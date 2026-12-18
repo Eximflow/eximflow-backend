@@ -319,6 +319,16 @@ class SubjectRepository:
         """Records whose names, references or numbers resemble `q`, best first (trigram)."""
         text = q.strip()
         queries = [source.fuzzy(text) for source in _sources(types)]
+        # Document pickers also need uploads that have no assigned document number.
+        if list(types) == [SubjectType.DOCUMENT]:
+            filename = _Source(
+                SubjectType.DOCUMENT,
+                "original_filename",
+                Document.original_filename,
+                Document.id,
+                select(Document.id).where(Document.is_current.is_(True)),
+            )
+            queries.append(filename.fuzzy(text))
         return await self._run(queries, limit=limit, offset=offset)
 
     async def _run(self, queries: list[Select[Any]], *, limit: int, offset: int) -> list[Hit]:

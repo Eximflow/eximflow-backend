@@ -116,6 +116,7 @@ class DGSnap(_Frozen):
 
 class LineSnap(_Frozen):
     line_no: int
+    packing: str | None = None
     description: str
     hs_code: str | None = None
     quantity: Decimal
@@ -1081,6 +1082,7 @@ def build_view(
             "no": line.line_no,
             "sku": line.sku or "",
             "description": line.description,
+            "packing": line.packing or "",
             "hs_code": line.hs_code or "",
             "quantity": f"{Decimal(fmt.plain(line.quantity)):,f}"
             if buyer_quote

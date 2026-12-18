@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.clients.owner_whatsapp.base import OwnerWhatsApp
 from app.clients.ratelimit.base import RateLimiter, RateLimiterUnavailableError
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.config import Settings
 from app.core.constants import AuditAction
 from app.core.copy.owner_whatsapp import OWNER_WHATSAPP
@@ -185,6 +185,8 @@ class OwnerChannelService:
     # ------------------------------------------------------------ reads
 
     async def list_channels(self) -> list[ChannelRead]:
+        if channel_hold.blocked("whatsapp"):
+            return []
         async with self._scope(self._ctx) as r:
             link = await r.user_channels.live_for_user(self._user)
             if link is None:
@@ -218,6 +220,7 @@ class OwnerChannelService:
             )
 
     async def link(self, data: WhatsAppLinkCreate) -> WhatsAppLinkStarted:
+        channel_hold.require_available("whatsapp")
         self._require_on()
         key = code_key(self._settings)
         await self._count_request()
@@ -280,6 +283,7 @@ class OwnerChannelService:
             return WhatsAppLinkStarted(expires_at=link.verification_expires_at)
 
     async def verify(self, data: WhatsAppVerify) -> ChannelRead:
+        channel_hold.require_available("whatsapp")
         self._require_on()
         key = code_key(self._settings)
         now = clock.now()
@@ -396,6 +400,7 @@ class OwnerChannelService:
         return list(dict.fromkeys(data.kinds))
 
     async def set_preferences(self, data: WhatsAppPreferencesUpdate) -> ChannelRead:
+        channel_hold.require_available("whatsapp")
         kinds = self._check_prefs(data)
         async with self._scope(self._ctx) as r:
             link = await r.user_channels.live_for_user(self._user)

@@ -1276,7 +1276,7 @@ class CountryPack:
 
 _SEPARATORS = re.compile(r"[\s\-./]+")
 # Arabic-Indic and Extended (Persian) Arabic-Indic digits -> ASCII (EG, AE, MA documents).
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９", "0123456789" * 3)
 
 
 def normalize_tax_id(raw: str) -> str:

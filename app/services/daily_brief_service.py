@@ -44,7 +44,7 @@ from app.ai.router.selector import narrow_choices
 from app.ai.schemas.daily_brief import DailyBriefWording
 from app.clients.llm.base import LLMMessage, TextPart
 from app.clients.queue.base import TaskQueue
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.ai_features import AIFeature
 from app.core.config import get_settings
 from app.core.constants import ActorType, TaskQueueName
@@ -289,6 +289,8 @@ def _audience(event: DomainEvent) -> list[uuid.UUID]:
 async def schedule_on_choice(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> int:
     """A member linked a number or saved their choices: arm their next brief if `digest` is
     chosen (moving a pending one for the same day). Returns how many were armed."""
+    if channel_hold.blocked("whatsapp"):
+        return 0
     if get_settings().owner_whatsapp_provider == "none":
         return 0
     users = _audience(event)
@@ -317,6 +319,8 @@ def make_brief_handler(
 ) -> TimerHandler:
     async def handle(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
         """Still chosen: arm tomorrow's, then queue today's brief once this commits."""
+        if channel_hold.blocked("whatsapp"):
+            return
         try:
             user_id = uuid.UUID(str(job.payload.get("user_id")))
             membership_id = uuid.UUID(str(job.payload.get("membership_id")))
@@ -378,6 +382,8 @@ class DailyBriefService:
         self._features = features
 
     async def send(self, ctx: TenantContext, *, membership_id: uuid.UUID, day: str) -> BriefResult:
+        if channel_hold.blocked("whatsapp"):
+            return BriefResult(BriefOutcome.SKIPPED)
         if get_settings().owner_whatsapp_provider == "none":
             # The channel is off in this deployment (as for alerts, `route_alerts`).
             return BriefResult(BriefOutcome.SKIPPED)

@@ -115,6 +115,7 @@ async def create_party(
         status=status.HTTP_201_CREATED,
         call=lambda: service.create(body),
         model=PartyRead,
+        serialize=True,
     )
     response.headers["ETag"] = etag_for(party.version)
     return party
@@ -205,9 +206,24 @@ async def list_addresses(
     openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
 )
 async def add_address(
-    party_id: uuid.UUID, body: AddressCreate, service: PartyService = Depends(get_party_service)
+    party_id: uuid.UUID,
+    body: AddressCreate,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header()] = None,
+    service: PartyService = Depends(get_party_service),
+    idempotency: IdempotencyService = Depends(get_idempotency_service),
 ) -> AddressRead:
-    return await service.add_address(party_id, body)
+    return await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.add_address(party_id, body),
+        model=AddressRead,
+        reload=lambda address_id: service.get_address(party_id, address_id),
+        serialize=True,
+    )
 
 
 @router.get(
@@ -273,9 +289,24 @@ async def list_contacts(
     openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
 )
 async def add_contact(
-    party_id: uuid.UUID, body: ContactCreate, service: PartyService = Depends(get_party_service)
+    party_id: uuid.UUID,
+    body: ContactCreate,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header()] = None,
+    service: PartyService = Depends(get_party_service),
+    idempotency: IdempotencyService = Depends(get_idempotency_service),
 ) -> ContactRead:
-    return await service.add_contact(party_id, body)
+    return await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.add_contact(party_id, body),
+        model=ContactRead,
+        reload=lambda contact_id: service.get_contact(party_id, contact_id),
+        serialize=True,
+    )
 
 
 @router.get(

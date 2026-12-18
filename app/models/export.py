@@ -3,10 +3,11 @@ file to object storage (ADR 0076, 0111)."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, Index, String
+from sqlalchemy import BigInteger, CheckConstraint, Index, String, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +35,7 @@ class ExportJob(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Ba
         Index("ix_exports_requester", "tenant_id", "created_by", "created_at"),
     )
 
+    entity_access: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid()), default=None)
     resource: Mapped[str] = mapped_column(String(32))
     format: Mapped[str] = mapped_column(String(8))
     filters: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

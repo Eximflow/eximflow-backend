@@ -107,3 +107,7 @@ class RegChangeRead(BaseModel):
     size_bytes: int
     previous_snapshot_id: uuid.UUID | None
     proposal_count: int = Field(ge=0)
+    reconciliation_stage: str | None = Field(
+        default=None,
+        description="Parked AI stage requiring provider history review before resubmission.",
+    )

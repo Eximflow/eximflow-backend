@@ -17,6 +17,8 @@ from app.models.outbox import OutboxItem
 from tests.integration.conftest import Workspace
 from tests.integration.inbox_support import ctx_of
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 URL = "/api/v1/integrations"
 
 

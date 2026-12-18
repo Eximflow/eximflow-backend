@@ -68,6 +68,8 @@ from tests.voice_support import (
     voice_harness,
 )
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 API = "/api/v1"
 URL = f"{API}/voice-notes"
 FEATURE = f"{API}/ai/features/voice_notes"

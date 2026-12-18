@@ -3,8 +3,7 @@
 PDF pages are rasterised to PNG and their text layer read as word boxes. PNG, JPEG and TIFF
 images become pages as they are (EXIF orientation applied, one page per TIFF frame).
 
-PDFium is not thread-safe: every call on one document runs in one worker thread at a time
-(`asyncio.to_thread`, awaited in sequence).
+PDFium calls across all documents share one process lock, including text extraction.
 
 Verified against pypdfium2 5.15.2 (2026-12-01): `PdfDocument(bytes)`, `len(doc)`, `doc[i]`,
 `page.get_size()` (rotated size), `page.get_rotation()`, `page.get_cropbox()` (unrotated),
@@ -18,8 +17,10 @@ from __future__ import annotations
 import asyncio
 import io
 import warnings
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass
+from functools import wraps
+from threading import RLock
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
@@ -39,6 +40,28 @@ _EMPTY = "This file has no pages."
 _HYPHENS = {"\ufffe": "-", "\x02": "-"}
 
 
+_PDF_LOCK = RLock()
+
+
+def serialized_pdf[**P, T](fn: Callable[P, T]) -> Callable[P, T]:
+    @wraps(fn)
+    def guarded(*args: P.args, **kwargs: P.kwargs) -> T:
+        with _PDF_LOCK:
+            return fn(*args, **kwargs)
+
+    return guarded
+
+
+@serialized_pdf
+def _count(doc: pdfium.PdfDocument) -> int:
+    return len(doc)
+
+
+@serialized_pdf
+def _close(doc: pdfium.PdfDocument) -> None:
+    doc.close()
+
+
 def _too_many(count: int, limit: int) -> RenderError:
     return RenderError(f"This file has {count} pages; the limit is {limit}.")
 
@@ -46,6 +69,7 @@ def _too_many(count: int, limit: int) -> RenderError:
 # ---------------------------------------------------------------- PDF
 
 
+@serialized_pdf
 def _open_pdf(data: bytes) -> pdfium.PdfDocument:
     try:
         return pdfium.PdfDocument(data)
@@ -156,6 +180,7 @@ def _group_words(textpage: pdfium.PdfTextPage) -> list[_Word]:
     return words
 
 
+@serialized_pdf
 def _render_pdf_page(doc: pdfium.PdfDocument, index: int, limits: RenderLimits) -> RenderedPage:
     page = doc[index]
     textpage = page.get_textpage()
@@ -225,7 +250,7 @@ class PdfiumRenderer:
             raise RenderError(_UNREADABLE)
         doc = await asyncio.to_thread(_open_pdf, data)
         try:
-            count = len(doc)
+            count = await asyncio.to_thread(_count, doc)
             if count == 0:
                 raise RenderError(_EMPTY)
             if count > limits.max_pages:
@@ -236,7 +261,7 @@ class PdfiumRenderer:
                 except pdfium.PdfiumError as exc:
                     raise RenderError(_UNREADABLE) from exc
         finally:
-            doc.close()
+            await asyncio.to_thread(_close, doc)
 
     # --- #285 document sets
     async def pdf_page_count(self, data: bytes) -> int:
@@ -258,6 +283,7 @@ class PdfiumRenderer:
 _NOTHING_TO_MERGE = "There is nothing to merge."
 
 
+@serialized_pdf
 def _pdf_page_count(data: bytes) -> int:
     source = _open_pdf(data)
     try:
@@ -269,6 +295,7 @@ def _pdf_page_count(data: bytes) -> int:
         source.close()
 
 
+@serialized_pdf
 def _merge_pdfs(files: list[bytes]) -> bytes:
     merged = pdfium.PdfDocument.new()
     sources: list[pdfium.PdfDocument] = []

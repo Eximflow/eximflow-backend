@@ -43,6 +43,12 @@ if TYPE_CHECKING:
 # The payment payload names the payee's account by id (never by its numbers, hard rule 3).
 PAYEE_KEY = "party_bank_account_id"
 
+PAYEE_RISK_LABELS = {
+    RISK_BANK_MISSING: "No matching bank account for this supplier",
+    RISK_BANK_UNVERIFIED: "Supplier bank account was unverified or archived when proposed",
+    RISK_BANK_RECENTLY_CHANGED: "Bank details were within the waiting period when proposed",
+}
+
 
 @dataclass(frozen=True)
 class PayeeFinding:

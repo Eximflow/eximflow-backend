@@ -15,16 +15,28 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.approval_constants import (
     ACTIONS,
     CRITICAL_REASON_CODES,
+    MANUAL_AUTOMATION,
+    ApprovalRoute,
     ApprovalStatus,
     ApprovalTab,
     AutonomyLevel,
 )
+from app.core.claim_constants import CLOSED_CLAIM_STATUSES, ClaimDirection
+from app.core.compose_constants import FollowUpKind
+from app.core.constants import CASE_ACTIVE_STATUSES
 from app.core.ids import new_id
+from app.core.intake_constants import PENDING_COMMITMENTS
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.approval import Approval, AutonomyPolicy, Feedback
+from app.models.case import Case, CaseLink
+from app.models.claim import Claim
 from app.models.desk import DeskCase
+from app.models.follow_up import FollowUp
+from app.models.intake import Commitment
+from app.models.message import MessageThread
 from app.models.party import Contact, Party
+from app.models.payments import Invoice
 from app.models.shadow import ShadowMatch
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
@@ -66,6 +78,211 @@ class AutomationCounts:
 
 class ApprovalRepository(BaseRepository[Approval]):
     model = Approval
+
+    async def _collection_disputed(self, invoice: Invoice) -> bool:
+        claim_target = Claim.invoice_id == invoice.id
+        case_target = and_(CaseLink.subject_type == "invoice", CaseLink.subject_id == invoice.id)
+        if invoice.shipment_id is not None:
+            claim_target = claim_target | (Claim.shipment_id == invoice.shipment_id)
+            case_target = case_target | and_(
+                CaseLink.subject_type == "shipment", CaseLink.subject_id == invoice.shipment_id
+            )
+        claim = select(Claim.id).where(
+            claim_target,
+            Claim.direction == ClaimDirection.RECEIVED.value,
+            Claim.archived_at.is_(None),
+            Claim.status.not_in([s.value for s in CLOSED_CLAIM_STATUSES]),
+        )
+        complaint = (
+            select(Case.id)
+            .join(CaseLink, CaseLink.case_id == Case.id)
+            .where(
+                case_target,
+                Case.party_id == invoice.customer_id,
+                Case.archived_at.is_(None),
+                Case.status.in_(CASE_ACTIVE_STATUSES),
+            )
+        )
+        return bool(await self.db.scalar(select(claim.exists() | complaint.exists())))
+
+    async def _bank_advice_current(
+        self, invoice: Invoice, approval: Approval, payment_id: uuid.UUID
+    ) -> bool:
+        from app.core.constants import PartyRole, TradeDirection
+        from app.core.payment_constants import RealisationStatus
+        from app.models.company import CompanyBankAccount
+        from app.models.payments import PaymentReceived, RealisationRecord
+        from app.packs.registry import get_pack
+        from app.repositories.export_proceeds import ExportProceedsRepository
+        from app.repositories.identity import TenantRepository
+        from app.services.export_proceeds_rules import irm_rule_applies
+
+        tenant = await TenantRepository(self.db).get(approval.tenant_id)
+        if tenant is None or invoice.trade_direction != TradeDirection.EXPORT.value:
+            return False
+        pack = get_pack(tenant.country)
+        scheme = pack.realisation_for(TradeDirection.EXPORT)
+        if scheme is None or not irm_rule_applies(scheme, pack.remittance is not None):
+            return False
+        payment = await self.db.get(PaymentReceived, payment_id)
+        if payment is None or payment.bank_account_id is None:
+            return False
+        account = await self.db.get(CompanyBankAccount, payment.bank_account_id)
+        if account is None or account.bank_party_id != approval.recipient_party_id:
+            return False
+        bank = await self.db.get(Party, account.bank_party_id) if account.bank_party_id else None
+        if not bank or not bank.is_active or PartyRole.BANK.value not in (bank.roles or []):
+            return False
+        stmt = select(RealisationRecord).where(
+            RealisationRecord.invoice_id == invoice.id,
+            RealisationRecord.payment_id == payment_id,
+            RealisationRecord.status == RealisationStatus.OPEN.value,
+            RealisationRecord.current_stage == scheme.stages[0].code,
+        )
+        records = (await self.db.scalars(stmt)).all()
+        declarations = sorted(
+            {r.customs_declaration_id for r in records if r.customs_declaration_id}
+        )
+        mapped = await ExportProceedsRepository(self.db).allocations([invoice.id], declarations)
+        if any(a.invoice_id == invoice.id for a in mapped):
+            return False
+        covered = {a.customs_declaration_id for a in mapped}
+        pending = [r for r in records if r.customs_declaration_id not in covered]
+        return (
+            bool(pending)
+            and all(r.currency == approval.money_currency for r in pending)
+            and (sum(r.amount for r in pending) == approval.money_amount)
+        )
+
+    async def message_block_reason(self, approval: Approval) -> str | None:
+        if (
+            approval.automation == "sales_desk"
+            and approval.action_type == "send_document"
+            and approval.subject_type == "quotation"
+        ):
+            from app.core import clock
+            from app.core.order_constants import QuotationStatus
+            from app.models.orders import Quotation
+            from app.repositories.compose import GeneratedDocumentRepository
+
+            quote = (
+                await self.db.get(Quotation, approval.subject_id) if approval.subject_id else None
+            )
+            if (
+                quote is None
+                or quote.status != QuotationStatus.DRAFT.value
+                or quote.archived_at is not None
+                or quote.customer_id != approval.recipient_party_id
+                or quote.valid_until is None
+                or quote.valid_until < clock.now().date()
+                or quote.total_amount != approval.money_amount
+                or quote.currency != approval.money_currency
+            ):
+                return "quotation_changed"
+            docs, _ = await GeneratedDocumentRepository(self.db).search(
+                shipment_id=None,
+                sales_order_id=None,
+                document_type_code="QUOTATION",
+                quotation_id=quote.id,
+                cursor=None,
+                limit=1,
+            )
+            if (
+                not docs
+                or docs[0].out_of_date
+                or docs[0].created_at < quote.updated_at
+                or approval.payload.get("attachments") != [str(docs[0].document_id)]
+            ):
+                return "quotation_changed"
+        if (
+            approval.automation == "sales_desk"
+            and approval.action_type == "send_reminder"
+            and approval.subject_type == "quotation"
+        ):
+            from app.core import clock
+            from app.core.order_constants import QuotationStatus
+            from app.models.orders import Quotation
+            from app.models.sales import QuotationResponse
+
+            # Recording a line response need not change the quotation status.
+            answered = (
+                select(QuotationResponse.id)
+                .where(QuotationResponse.quotation_id == Quotation.id)
+                .exists()
+            )
+            eligible = select(Quotation.id).where(
+                Quotation.id == approval.subject_id,
+                Quotation.customer_id == approval.recipient_party_id,
+                Quotation.status == QuotationStatus.SENT.value,
+                Quotation.archived_at.is_(None),
+                Quotation.valid_until >= clock.now().date(),
+                ~answered,
+            )
+            if await self.db.scalar(eligible) is None:
+                return "quotation_closed"
+        if approval.automation == "collections_desk" and approval.subject_type == "invoice":
+            invoice = (
+                await self.db.get(Invoice, approval.subject_id) if approval.subject_id else None
+            )
+            if invoice is None:
+                return "collection_changed"
+            # The desk candidate key identifies the payment even for older proposals.
+            _, marker, suffix = (approval.dedupe_key or "").partition("bank_advice_missing:")
+            if marker:
+                try:
+                    payment_id = uuid.UUID(suffix.split(":", 1)[0])
+                except ValueError:
+                    return "bank_advice_changed"
+                if not await self._bank_advice_current(invoice, approval, payment_id):
+                    return "bank_advice_changed"
+                return None
+            # Bank maturity and realisation enquiries can still be due after buyer settlement.
+            buyer = approval.recipient_party_id == invoice.customer_id
+            if approval.action_type == "send_payment_reminder" or buyer:
+                if (
+                    not buyer
+                    or invoice.status not in ("open", "partially_paid")
+                    or invoice.outstanding_amount != approval.money_amount
+                    or invoice.currency != approval.money_currency
+                ):
+                    return "collection_changed"
+                if await self._collection_disputed(invoice):
+                    return "collection_disputed"
+        if approval.subject_type == "follow_up":
+            follow = (
+                await self.db.get(FollowUp, approval.subject_id) if approval.subject_id else None
+            )
+            if follow is None:
+                return "commitment_closed"
+            if follow.kind != FollowUpKind.COMMITMENT:
+                return None
+            stmt = (
+                select(Commitment.status, MessageThread.held)
+                .join(MessageThread, MessageThread.id == Commitment.thread_id)
+                .where(Commitment.id == follow.subject_id)
+            )
+            row = (await self.db.execute(stmt)).one_or_none()
+            if row is None or row.status not in PENDING_COMMITMENTS:
+                return "commitment_closed"
+            return "thread_held" if row.held else None
+        return "thread_held" if await self.thread_blocked(approval) else None
+
+    async def thread_blocked(self, approval: Approval) -> bool:
+        """A hold stops automation. People may verify with a known contact (ADR 0097)."""
+        if approval.subject_type != "message_thread":
+            return False
+        if approval.subject_id is None:
+            return True
+        stmt = select(MessageThread.held).where(MessageThread.id == approval.subject_id)
+        held = await self.db.scalar(stmt)
+        if held is None:
+            return True
+        manual = (
+            approval.automation == MANUAL_AUTOMATION
+            and approval.route == ApprovalRoute.SENT_BY_PERSON.value
+            and approval.decided_by is not None
+        )
+        return bool(held) and not manual
 
     async def by_dedupe_key(self, key: str) -> Approval | None:
         # Whatever the caller's entity scope (#631): the key is unique per workspace, so a

@@ -40,6 +40,8 @@ from app.services.owner_channel_service import (
     quiet_hold_until,
 )
 
+pytestmark = pytest.mark.usefixtures("whatsapp_feature_enabled")
+
 NOW = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)  # 15:30 in Kolkata, 14:00 in Dubai
 
 

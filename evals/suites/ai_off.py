@@ -59,7 +59,11 @@ class CountingRecorder:
         return None
 
     async def finish_run_if_running(
-        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+        self,
+        ctx: TenantContext,
+        ref: AIRunRef,
+        finish: AIRunFinish,
+        call: LLMCallCreate | None = None,
     ) -> bool:
         return True
 

@@ -32,7 +32,7 @@ from app.clients.owner_whatsapp.base import (
 )
 from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
-from app.core import clock
+from app.core import channel_hold, clock
 from app.core.constants import ActorType, TaskQueueName
 from app.core.exceptions import BadRequestError, UnauthorizedError
 from app.core.integration_constants import WebhookEventStatus, WebhookSource
@@ -97,6 +97,8 @@ class OwnerWhatsAppInbound:
         self._buttons = PhoneApprovalButtons(sessions)
 
     async def receive(self, body: bytes, headers: Mapping[str, str]) -> Outcome:
+        if channel_hold.blocked("whatsapp"):
+            return "ignored"
         if self._port is None or not self._port.verify_webhook(headers, body):
             log.warning("owner_whatsapp_webhook_rejected", channel_on=self._port is not None)
             raise UnauthorizedError("Invalid webhook signature.")
@@ -217,9 +219,11 @@ async def copy_media(
     media_id: str,
     key: str,
     mime_type: str,
-) -> Literal["copied", "exists"]:
+) -> Literal["copied", "exists", "ignored"]:
     """Copy one inbound media file into the workspace's storage. Idempotent: a file already at
     `key` is kept. A retryable provider error propagates (the task retries); a final one too."""
+    if channel_hold.blocked("whatsapp"):
+        return "ignored"
     if await storage.size(ctx, key) is not None:
         return "exists"
     content = await port.download_media(media_id)
