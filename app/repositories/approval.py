@@ -112,10 +112,10 @@ class ApprovalRepository(BaseRepository[Approval]):
         from app.core.payment_constants import RealisationStatus
         from app.models.company import CompanyBankAccount
         from app.models.payments import PaymentReceived, RealisationRecord
+        from app.packs.base import irm_rule_applies
         from app.packs.registry import get_pack
         from app.repositories.export_proceeds import ExportProceedsRepository
         from app.repositories.identity import TenantRepository
-        from app.services.export_proceeds_rules import irm_rule_applies
 
         tenant = await TenantRepository(self.db).get(approval.tenant_id)
         if tenant is None or invoice.trade_direction != TradeDirection.EXPORT.value:

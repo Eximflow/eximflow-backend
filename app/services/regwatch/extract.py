@@ -30,7 +30,6 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, JsonValue
-from sqlalchemy.exc import DBAPIError
 
 from app.ai.readers.base import UntrustedText, wrap_untrusted
 from app.ai.router.batch import BatchInput, BatchTicket
@@ -49,7 +48,7 @@ from app.core.platform_ops_constants import ProposalStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
 from app.repositories.platform_ops import RegWatchRepository
-from app.repositories.reliability import TimerRepository
+from app.repositories.reliability import TimerRepository, connection_lost
 from app.services.platform_ops_service import PlatformOpsService
 from app.services.regwatch import (
     COLLECT_TIMER,
@@ -387,8 +386,8 @@ class RegWatchAI:
                 # Finish one idempotent save while the stage claim is still held.
                 await self._arm(snapshot_id, payload)
                 raise
-            except DBAPIError as exc:
-                if not exc.connection_invalidated or attempt == 2:
+            except Exception as exc:
+                if not connection_lost(exc) or attempt == 2:
                     raise
                 await asyncio.sleep(0.1 * 2**attempt)
 

@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, text, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.constants import OutboxStatus, TimerStatus
@@ -18,6 +19,11 @@ from app.core.platform_ops_constants import HOLD_EXEMPT_TIMER_KINDS
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
+
+
+def connection_lost(error: Exception) -> bool:
+    """Only a driver-invalidated connection warrants a retry on a fresh transaction."""
+    return isinstance(error, DBAPIError) and error.connection_invalidated
 
 
 def _tenant_held(tenant_id: InstrumentedAttribute[uuid.UUID]) -> ColumnElement[bool]:
