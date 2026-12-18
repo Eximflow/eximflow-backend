@@ -143,7 +143,8 @@ async def test_inbox_threads(api: DemoClient) -> None:
     assert "lookalike_domain" in held[0]["risk_flags"]
     bl = next(t for t in threads if (t["subject"] or "").startswith("Draft BL EXP-0409"))
     assert bl["link_status"] == "linked"
-    assert any(t["channel"] == "whatsapp" for t in threads)
+    assert any(t["subject"] == "ETA of EXP-0394" and t["channel"] == "email" for t in threads)
+    assert all(t["channel"] != "whatsapp" for t in threads)
 
 
 async def test_approvals_wait_in_every_tab(api: DemoClient) -> None:
