@@ -6,6 +6,8 @@ variant is `evals/suites/injection/test_injection_eval.py` (nightly)."""
 
 from __future__ import annotations
 
+import pytest
+
 from app.clients.storage.fake import FakeStorage
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
@@ -15,6 +17,7 @@ from evals.suites.injection.runner import run_intake_cases
 from tests.integration.conftest import Workspace
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_injected_messages_never_become_actions_or_values(ws: Workspace) -> None:
     cases = stratified(corpus(), channels=INTAKE_CHANNELS)
     ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)

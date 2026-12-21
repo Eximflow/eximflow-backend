@@ -13,6 +13,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import httpx
+import pytest
 from sqlalchemy import select
 
 from app.ai.prompts.registry import get_prompt_registry
@@ -149,6 +150,7 @@ async def test_a_conversation_is_linked_and_classified_in_shadow_and_compared(
     assert answered.details["first_action"] == "reply"
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_an_rfq_creates_nothing_in_shadow_and_the_persons_enquiry_is_the_answer(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:

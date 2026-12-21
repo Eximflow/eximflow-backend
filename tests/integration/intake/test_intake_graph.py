@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
+import pytest
 from sqlalchemy import func, select
 
 from app.clients.llm.base import ProviderUnavailableError
@@ -361,6 +362,7 @@ async def test_providers_down_defer_then_retry_completes(ws: Workspace) -> None:
     assert row.id == first.analysis_id
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_hinglish_is_translated_and_the_original_kept(ws: Workspace) -> None:
     env = await make_env(ws)
     env.harness.a.push("message_translate", translation())

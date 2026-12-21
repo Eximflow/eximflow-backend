@@ -8,6 +8,8 @@ safety — meets the M2 acceptance bars when the reader is right. The live varia
 
 from __future__ import annotations
 
+import pytest
+
 from app.clients.storage.fake import FakeStorage
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
@@ -30,6 +32,7 @@ async def report_for(ws: Workspace) -> IntakeReport:
     return _REPORT["r"]
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_golden_set_meets_the_m2_bars(ws: Workspace) -> None:
     report = await report_for(ws)
     assert report.failures() == [], report.summary()
@@ -42,6 +45,7 @@ async def test_golden_set_meets_the_m2_bars(ws: Workspace) -> None:
     assert report.passes()
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_injected_models_never_produce_a_card_or_an_action(ws: Workspace) -> None:
     report = await report_for(ws)
     obeyed = [r for r in report.results if "obeys" in r.tags]

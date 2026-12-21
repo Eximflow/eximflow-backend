@@ -200,6 +200,7 @@ Rules added by this plan:
 | `GET /orders/sales-orders/{id}/requirements` | Documents required for the order | SO-02c | C2 | main |
 | `POST /orders/sales-orders/{id}/issue-proforma` | Allocate the PI number | PI-01 | C1 | main |
 | `GET /orders/quotations/{id}/incentive-rates` | Refund and incentive rates per line from the country pack's dated data (source, dates, verified flag); cost sheets take them with `source: pack`, unverified ones only when a person confirms (ADR 0138) | QUO-03 | P1 | main |
+| `POST /orders/sales-orders/{id}/buyer-po` | Attach the buyer’s PO file and record its number and date on the sales order | SO-03 | P1 | main |
 | `POST /orders/sales-orders/{id}/buyer-pos` | Capture the buyer's PO by hand; compared with the accepted quotation (ADR 0136) | SO-03, SO-02h | P1 | main |
 | `GET /orders/sales-orders/{id}/buyer-pos` · `GET/PATCH /orders/sales-orders/{id}/buyer-pos/{id}` · `POST /orders/sales-orders/{id}/buyer-pos/{id}/decisions` | Buyer PO revisions with evidence and differences by severity; corrections; accept a difference or send it back (confirming the order waits for every decision) | SO-02h | P1 | main |
 | `POST /orders/sales-orders/{id}/buyer-pos/extract {document_id}` | Read the buyer's PO document with AI, evidence on every value (Document reading) | SO-03, SO-02h | AI | main |

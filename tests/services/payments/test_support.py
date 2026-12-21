@@ -6,6 +6,8 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+import pytest
+
 from app.core import clock
 from app.core.approval_constants import (
     NEVER_AUTOMATIC,
@@ -93,6 +95,7 @@ def _contact(**kw: object) -> Contact:
     return Contact(id=uuid.uuid4(), party_id=uuid.uuid4(), name="C", **kw)
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 def test_message_contact_prefers_the_channel_they_use() -> None:
     wa = _contact(whatsapp="+491701234567", email="a@example.test", preferred_channel="whatsapp")
     assert message_contact([wa]) == (wa, Channel.WHATSAPP)

@@ -235,8 +235,10 @@ async def test_answer_streams_over_the_sse_stream(
     _, msg = await ask(client, ws, "Status of EXP-0377?")
     await asyncio.wait_for(listener, timeout=10)
     deltas = [json.loads(f.split("data: ", 1)[1]) for f in frames if "event: purser.delta" in f]
-    assert [d["payload"]["text"] for d in deltas] == ["EXP-0377 ", "is on ", "hold."]
-    assert [d["payload"]["seq"] for d in deltas] == [1, 2, 3]
+    # Transport chunks can coalesce. The answer must still stream in order.
+    assert len(deltas) >= 2
+    assert "".join(d["payload"]["text"] for d in deltas) == "EXP-0377 is on hold."
+    assert [d["payload"]["seq"] for d in deltas] == list(range(1, len(deltas) + 1))
     assert {d["payload"]["message_id"] for d in deltas} == {msg["id"]}
     assert all(d["payload"]["audience_user_ids"] == [str(user.user_id)] for d in deltas)
     assert msg["content"] == "EXP-0377 is on hold."

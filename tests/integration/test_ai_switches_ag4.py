@@ -25,7 +25,7 @@ EXAMPLE = {
         "Lets your own AI tools and your trading partners' AI systems read and draft work in "
         "EximFlow. Everything they draft waits in Approvals."
     ),
-    "manual": "Use the web app, or email or WhatsApp the same party.",
+    "manual": "Use the web app or email the same party.",
     "enabled": False,
     "reason": "feature_off_for_deployment",
     "shadow_supported": False,

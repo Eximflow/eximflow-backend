@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.core.onboarding_constants import ProposalKind, ProposalStatus
+from app.core.onboarding_constants import ProposalKind, ProposalSource, ProposalStatus
 from app.services.onboarding import validation
 from tests.integration.conftest import Workspace
 from tests.integration.onboarding.test_review_api import (
@@ -442,16 +442,30 @@ async def test_as_new_creates(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert sorted(p["id"] for p in parties) == sorted([str(existing_id), new_id])
     assert (await load(ws, pid)).status == ProposalStatus.CREATED
 
-    # In bulk too.
-    again = await add_proposal(
+    # Bulk as_new must not bypass individual review of an AI proposal.
+    ai_id = await add_proposal(
         ws, batch_id, ProposalKind.PARTY, PARTY, duplicate_of=("party", existing_id)
+    )
+    # Rules-based proposals remain eligible for bulk creation.
+    again = await add_proposal(
+        ws,
+        batch_id,
+        ProposalKind.PARTY,
+        PARTY,
+        source=ProposalSource.RULES,
+        duplicate_of=("party", existing_id),
     )
     bulk = await client.post(
         f"{API}/{batch_id}/proposals/decide",
-        json={"decision": "accept", "ids": [str(again)], "as_new": True},
+        json={"decision": "accept", "ids": [str(ai_id), str(again)], "as_new": True},
         headers=h,
     )
-    assert bulk.json()["results"] == [{"id": str(again), "status": "created", "error": None}]
+    assert bulk.status_code == 200
+    refused, created = bulk.json()["results"]
+    assert refused["id"] == str(ai_id)
+    assert refused["error"]["code"] == "individual_review_required"
+    assert (await load(ws, ai_id)).status == ProposalStatus.PROPOSED
+    assert created == {"id": str(again), "status": "created", "error": None}
     assert len((await client.get("/api/v1/parties", headers=h)).json()["items"]) == 3
 
 

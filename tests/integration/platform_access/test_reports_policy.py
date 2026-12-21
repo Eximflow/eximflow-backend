@@ -22,6 +22,7 @@ from tests.integration.platform_access.support import (
     member_with_role,
 )
 from tests.integration.reports.support import (
+    API,
     EXPORTS,
     REPORTS,
     book_data,
@@ -110,7 +111,11 @@ async def test_report_exports_follow_the_requesters_current_custom_role(
     header = content.splitlines()[0]
     assert "Margin" not in header
     assert "Unit cost" in header
-    # And the download is refused while the job lists a column they may no longer see.
-    got = await client.get(f"{EXPORTS}/{job['id']}", headers=seller)
-    assert got.status_code == 403, got.text
-    assert got.json()["details"]["code"] == "costs_hidden"
+    # The worker removes restricted columns from both metadata and the file.
+    ready = await ok(await client.get(f"{EXPORTS}/{job['id']}", headers=seller))
+    assert "margin_pct" not in ready["columns"]
+    assert ready["download_url"] == f"/exports/{job['id']}/download"
+    download = await client.get(API + ready["download_url"], headers=seller)
+    assert download.status_code == 200
+    assert download.content.decode("utf-8-sig") == content
+    assert (await client.get(API + ready["download_url"], headers=who)).status_code == 404
