@@ -138,6 +138,7 @@ async def remember(ws: Workspace, party_id: str, text: str, structured: dict[str
         return str(item.id)
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_promise_in_an_email_is_chased_on_the_confirmed_channel(
     client: httpx.AsyncClient, ws: Workspace, s3: S3Storage, qdrant: QdrantStore, queue: Any
 ) -> None:

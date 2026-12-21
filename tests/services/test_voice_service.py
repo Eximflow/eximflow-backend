@@ -246,6 +246,7 @@ def test_party_note_enters_the_inbox_as_an_untrusted_whatsapp_message() -> None:
         ),
     ],
 )
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_whatsapp_notes_are_checked_like_uploads(
     tenant_a: TenantContext, note: IncomingVoiceNote, error: type[Exception]
 ) -> None:

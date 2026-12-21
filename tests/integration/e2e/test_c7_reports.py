@@ -62,15 +62,14 @@ async def _xlsx(
     headers: dict[str, str],
     body: dict[str, Any],
 ) -> tuple[dict[str, Any], list[list[Any]], Any]:
-    """Export a report to XLSX, run the job, download the file through its signed link."""
+    """Export a report to XLSX, run the job, download the file through the authenticated API."""
     job = await ok(
         await client.post(EXPORTS, json={**body, "format": "xlsx"}, headers=headers), 202
     )
     assert await run_export(ws, s3, job["id"]) == "ready"
     done = await ok(await client.get(f"{EXPORTS}/{job['id']}", headers=headers))
-    assert done["download_url"]
-    async with httpx.AsyncClient() as web:
-        got = await web.get(done["download_url"])
+    assert done["download_url"] == f"/exports/{job['id']}/download"
+    got = await client.get(API + done["download_url"], headers=headers)
     assert got.status_code == 200, got.text
     book = load_workbook(io.BytesIO(got.content))
     sheet = book.worksheets[0]

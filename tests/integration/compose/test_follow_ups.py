@@ -190,6 +190,7 @@ async def test_a_deadline_inside_quiet_hours_is_drafted_for_a_person(
     assert "Certificate of analysis" in approval[4]
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_confirmed_memory_picks_contact_and_channel(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:

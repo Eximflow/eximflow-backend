@@ -8,6 +8,7 @@ import contextlib
 import uuid
 from decimal import Decimal
 
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import select
@@ -224,6 +225,7 @@ async def _check_invariants(ws: Workspace) -> None:
     suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
 )
 @given(data=st.data())
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_property_nothing_leaves_without_approval_or_policy(
     make_workspace: WorkspaceFactory, data: st.DataObject
 ) -> None:

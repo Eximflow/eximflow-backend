@@ -77,6 +77,7 @@ async def test_ac2_email_with_the_ci_is_refused_until_the_irn_is_recorded(
     assert sent["outbox_item_id"]
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_ac2_whatsapp_with_the_ci_is_refused(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:

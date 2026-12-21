@@ -64,7 +64,9 @@ class StubAutomations:
     async def list(self) -> list[Any]:
         return []
 
-    async def put_policy(self, key: AutomationKey, body: Any) -> None:
+    async def put_policy(
+        self, key: AutomationKey, body: Any, *, expected_version: int | None = None
+    ) -> None:
         self.calls.append(("put", (key, body)))
         raise ConflictError("stub")
 

@@ -108,6 +108,7 @@ async def test_dispatch_sends_once_and_records_provider_id(
     assert events[0].payload["line"].startswith("Sent:")
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_whatsapp_goes_to_the_whatsapp_number(
     ws: Workspace, forwarder: Recipient, rig: DispatchRig
 ) -> None:

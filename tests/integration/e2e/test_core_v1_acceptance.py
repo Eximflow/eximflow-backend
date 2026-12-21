@@ -2261,7 +2261,8 @@ async def test_step_12_order_book_export_register_ageing_and_realisation_exporte
         )
         ready = await api.get(f"/exports/{job['id']}")
         assert ready["status"] == "ready", ready
-        got = await fetch(ready["download_url"])
+        assert ready["download_url"] == f"/exports/{job['id']}/download"
+        got = await client.get(API + ready["download_url"], headers=j.h("owner"))
         assert got.status_code == 200
         book = load_workbook(io.BytesIO(got.content), read_only=True)
         header = next(book.worksheets[0].iter_rows(values_only=True))

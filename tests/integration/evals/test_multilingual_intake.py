@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+import pytest
+
 from app.clients.storage.fake import FakeStorage
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
@@ -15,6 +17,7 @@ from evals.synth.messages.multilingual import LANGUAGES, generate_multilingual
 from tests.integration.conftest import Workspace
 
 
+@pytest.mark.usefixtures("whatsapp_feature_enabled")
 async def test_every_language_meets_the_m2_bars(ws: Workspace) -> None:
     world = generate_multilingual()
     router, fake = scripted_router(world)
