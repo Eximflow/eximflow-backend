@@ -19,6 +19,7 @@ from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGues
 # --- #588 AG2 schemas
 from app.ai.schemas.form_draft import FormDraft
 from app.ai.schemas.freight_quote import FreightQuoteExtraction
+from app.ai.schemas.hs_ranking import HsRanking
 from app.ai.schemas.hs_suggestions import HsSuggestions
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
 from app.ai.schemas.intake import (
@@ -75,6 +76,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "reg_relevance.v1": RegRelevance,
     "pack_change_proposal.v1": PackChangeExtraction,
     # --- end #169
+    "hs_ranking.v1": HsRanking,  # --- ADR 0084 amendment 2
 }
 
 
