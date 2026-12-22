@@ -120,6 +120,7 @@ async def run(
     lines: dict[str, str] | None = None,
     vision: bool = False,
     enabled: bool = True,
+    refused: frozenset[str] = frozenset(),
 ) -> Result:
     spec = KINDS[DraftKind.PRODUCT]
     hs = hs if hs is not None else FakeHs()
@@ -138,6 +139,11 @@ async def run(
     svc._hs_reader = cast(HsSuggestReader, hs)
     svc._hs_enabled = enabled
     svc._hs_reference = reference  # type: ignore[method-assign]
+
+    async def refuse(_s: DbSession, _country: str, codes: list[str]) -> set[str]:
+        return refused & set(codes)
+
+    svc._hs_refused = refuse  # type: ignore[method-assign]
     blocks = [] if vision else [block(text)]
     reading = checks.read(
         spec,
@@ -273,6 +279,17 @@ async def test_hs_suggestions_without_a_valid_code_or_with_none() -> None:
     r = await run(hs=FakeHs([sug("290544")]), country="ZZ")
     assert r.by["hs_code"].value == "290544"
     assert r.by["hs_country"].value == "ZZ"
+
+
+async def test_a_code_not_in_force_is_not_offered() -> None:
+    """ADR 0084 amendment: a real heading is not enough where we hold the national lines."""
+    hs = [sug("09103099", 0.9), sug("09103020", 0.5)]
+    r = await run(hs=FakeHs(hs), refused=frozenset({"09103099"}))
+    assert r.by["hs_code"].value == "09103020"
+    assert "0910.30.99" not in r.by["hs_code"].reasoning
+    r = await run(hs=FakeHs(hs[:1]), refused=frozenset({"09103099"}))
+    assert "hs_code" not in r.by
+    assert r.missing["hs_code"] == "no_valid_hs_code"
 
 
 async def test_hs_quote_must_be_in_the_source() -> None:

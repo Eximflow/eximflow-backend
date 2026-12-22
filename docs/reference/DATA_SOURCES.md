@@ -20,7 +20,7 @@ from the downloads listed; files marked **authored** are written and maintained 
 | `hs_sections.csv` | 21 | authored | HS 2022 structure (WCO); descriptions are our own |
 | `hs_chapters.csv` | 96 | authored | HS 2022 structure via UN Comtrade; descriptions are our own |
 | `hs_headings.csv` | 1,228 | authored | HS 2022 structure via UN Comtrade; descriptions are our own |
-| `tariff_lines.csv` | 35 | authored | India ITC-HS 8-digit tariff items confirmed in DGFT Appendix 4R (10.10.2024); descriptions are our own |
+| `tariff_lines.csv` | 47 | authored | India ITC-HS 8-digit tariff items confirmed in DGFT Appendix 4R (10.10.2024); descriptions are our own |
 
 Total size ≈ 0.75 MB.
 
@@ -135,7 +135,7 @@ Total size ≈ 0.75 MB.
 
 ## National tariff lines — India ITC-HS (authored sample, ADR 0084)
 
-- **What:** 35 Indian 8-digit tariff items (ITC-HS, the national schedule notified under the First
+- **What:** 47 Indian 8-digit tariff items (ITC-HS, the national schedule notified under the First
   Schedule to the Customs Tariff Act, 1975, per FTP 2023 para 2.02) that exporters commonly ship:
   spices, rice, tea, cashew, shrimp, solvents, polymers, tiles, footwear, parts. A sample, not the
   schedule.
@@ -154,6 +154,13 @@ Total size ≈ 0.75 MB.
   dated 2016. TODO(verify): written permission or an openly licensed current source before shipping
   the full ~12,000 lines. A cell entitled to a full file loads it with the same loader (each row is
   validated by the IN pack: 8 digits, real chapter).
+- **Dates:** `valid_from` is the first day the line is confirmed in force (the "w.e.f." date of the
+  source, not the day the code was created) and `valid_to` its last day. A date before
+  `valid_from` therefore answers "not confirmed".
+- **Frozen shrimps and prawns (0306 17):** all seven items of the Appendix, read 2026-12-22; neither
+  later list of changed items (01.05.2025, 01.05.2026) touches them. The Appendix prints 03061711
+  and 03061719 without their group; "scampi" is from secondary sources, for a customs specialist
+  to confirm. Other subheadings hold only some of their items.
 - **Edition:** `edition` names where each line was confirmed. TODO(verify): DGFT re-aligned
   Appendix 4R with the Customs Tariff from 01.05.2025 and 01.05.2026; re-check these items against
   the current schedule.
