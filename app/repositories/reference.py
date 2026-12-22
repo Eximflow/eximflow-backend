@@ -9,16 +9,19 @@ from __future__ import annotations
 import builtins
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from itertools import batched
 from typing import ClassVar, cast
 
 from sqlalchemy import (
     Boolean,
+    ColumnElement,
     Integer,
     Select,
     SQLColumnExpression,
     String,
     Table,
+    and_,
     func,
     literal,
     literal_column,
@@ -260,7 +263,44 @@ class TariffRepository(BaseRepository[TariffLine]):
             if words:
                 clauses.append(TariffLine.description.icontains(words, autoescape=True))
             stmt = stmt.where(or_(*clauses))
-        return await self.page(stmt, sort=[TariffLine.code], cursor=cursor, limit=limit)
+        return await self.page(
+            stmt, sort=[TariffLine.code, TariffLine.valid_from], cursor=cursor, limit=limit
+        )
+
+    async def under_prefix(
+        self, *, country: str, prefix: str, on: date, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[TariffLine], str | None]:
+        """The lines in force on `on` whose code starts with `prefix` (digits only)."""
+        stmt = select(TariffLine).where(
+            TariffLine.country == country,
+            TariffLine.code.startswith(prefix, autoescape=True),
+            _in_force(on),
+        )
+        return await self.page(
+            stmt, sort=[TariffLine.code, TariffLine.valid_from], cursor=cursor, limit=limit
+        )
+
+    async def in_force(self, country: str, codes: Sequence[str], on: date) -> set[str]:
+        """Which of `codes` are lines of `country` in force on `on`."""
+        stmt = select(TariffLine.code).where(
+            TariffLine.country == country, TariffLine.code.in_(codes), _in_force(on)
+        )
+        return set((await self.db.execute(stmt)).scalars())
+
+    async def held_subheadings(self, country: str, hs6: Sequence[str]) -> set[str]:
+        """Which HS-6 subheadings have at least one line loaded, on any date."""
+        stmt = (
+            select(TariffLine.hs6)
+            .where(TariffLine.country == country, TariffLine.hs6.in_(hs6))
+            .distinct()
+        )
+        return set((await self.db.execute(stmt)).scalars())
+
+
+def _in_force(on: date) -> ColumnElement[bool]:
+    return and_(
+        TariffLine.valid_from <= on, or_(TariffLine.valid_to.is_(None), TariffLine.valid_to >= on)
+    )
 
 
 # ---------------------------------------------------------------------------------- seed side

@@ -8,12 +8,14 @@ docs/reference/DATA_SOURCES.md.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
     Boolean,
     CheckConstraint,
+    Date,
     ForeignKey,
     Index,
     Numeric,
@@ -283,6 +285,10 @@ class TariffLine(Base):
 
     country: Mapped[str] = mapped_column(CHAR(2), ForeignKey("countries.iso2"), primary_key=True)
     code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    # In force from the first day we have confirmed to `valid_to` inclusive (null: still in force).
+    # Part of the key: a code withdrawn and brought back has one row per period.
+    valid_from: Mapped[date] = mapped_column(Date, primary_key=True)
+    valid_to: Mapped[date | None] = mapped_column(Date, default=None)
     # The schedule's name in that country (ITC-HS, HTSUS, CN...).
     schedule: Mapped[str] = mapped_column(Text)
     hs6: Mapped[str] = mapped_column(CHAR(6))
@@ -295,6 +301,7 @@ class TariffLine(Base):
     __table_args__ = (
         CheckConstraint("code ~ '^[0-9]{6,12}$'", name="code_format"),
         CheckConstraint("hs6 = left(code, 6)", name="hs6_prefix"),
+        CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_period"),
         Index("ix_tariff_lines_country_hs6", "country", "hs6"),
         Index(
             "ix_tariff_lines_description_trgm",

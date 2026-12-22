@@ -88,6 +88,7 @@ from app.repositories.ai_draft import (
 from app.repositories.intake import CatalogueItem, IntakeRepositories
 from app.repositories.letter_of_credit import LCTradeRepository
 from app.repositories.product_catalog import CatalogReferenceRepository
+from app.repositories.reference import TariffRepository
 from app.repositories.subjects import SubjectRepository
 from app.schemas.ai_draft import (
     AIDraftCreate,
@@ -118,6 +119,7 @@ from app.services.shipment_draft import (
     shipment_lines,
 )
 from app.services.subject_access import SubjectAccess
+from app.services.tariff_lookup_service import refused_codes
 from app.validators.dg import SAMPLE_DG_TABLE, DgTable
 from app.validators.hs import format_hs_code, normalize_hs_code
 
@@ -1619,6 +1621,11 @@ class AIDraftService:
         lines = await CatalogReferenceRepository(s).tariff_lines(country, codes)
         return headings, {code: line.description for code, line in lines.items()}
 
+    @staticmethod
+    async def _hs_refused(s: DbSession, country: str, codes: list[str]) -> set[str]:
+        """The codes our dated tariff data shows are not in force today (ADR 0084 amendment)."""
+        return await refused_codes(TariffRepository(s), country, codes, clock.now().date())
+
     async def _hs_codes(
         self,
         loaded: _Loaded,
@@ -1627,8 +1634,9 @@ class AIDraftService:
         s: DbSession,
     ) -> list[Gap]:
         """Keeps a suggested code only when the country pack accepts it and its 4-digit heading
-        is in our nomenclature (national tariff lines only give the display: dev seeds few). The
-        best kept code is offered with its confidence capped; the others are named in the
+        is in our nomenclature. Where we hold the national lines of its HS-6 subheading, it must
+        also be one of them in force today; elsewhere the lines only give the display. The best
+        kept code is offered with its confidence capped; the others are named in the
         reasoning. The person's `hs_code` was checked before the call (`_hs_run`)."""
         run = loaded.hs
         if run is None or checks.is_filled(current, "hs_code"):
@@ -1646,8 +1654,10 @@ class AIDraftService:
             result = pack.validate_tariff_code(code, TradeDirection.EXPORT)
             if result.ok and all(code != c for c, _, _ in passed):
                 passed.append((code, suggestion, quote))
-        headings, lines = await self._hs_reference(s, run.country, [c for c, _, _ in passed])
-        kept = [(c, sug, q) for c, sug, q in passed if c[:4] in headings]
+        codes = [c for c, _, _ in passed]
+        headings, lines = await self._hs_reference(s, run.country, codes)
+        refused = await self._hs_refused(s, run.country, codes)
+        kept = [(c, sug, q) for c, sug, q in passed if c[:4] in headings and c not in refused]
         evidence = [
             *([kept[0][2]] if kept and kept[0][2] is not None else []),
             *(

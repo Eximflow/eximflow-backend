@@ -163,5 +163,10 @@ class CatalogReferenceRepository:
     async def tariff_lines(self, country: str, codes: Sequence[str]) -> dict[str, TariffLine]:
         if not codes:
             return {}
-        stmt = select(TariffLine).where(TariffLine.country == country, TariffLine.code.in_(codes))
+        # A code with several periods: the latest one wins the dict.
+        stmt = (
+            select(TariffLine)
+            .where(TariffLine.country == country, TariffLine.code.in_(codes))
+            .order_by(TariffLine.valid_from)
+        )
         return {t.code: t for t in (await self.db.execute(stmt)).scalars()}

@@ -1,42 +1,48 @@
-country,code,schedule,description,unit,edition
-IN,03061720,ITC-HS,"Shrimps, vannamei, frozen",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,08013210,ITC-HS,"Cashew kernels, broken pieces",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,08013220,ITC-HS,"Cashew kernels, whole",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09024020,ITC-HS,"Black tea, leaf, in bulk packs",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09041130,ITC-HS,"Black pepper, garbled",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09041140,ITC-HS,"Black pepper, ungarbled",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09083120,ITC-HS,"Small cardamom, Alleppey green",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09093129,ITC-HS,"Cumin seeds, whole, not for sowing",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09093200,ITC-HS,"Cumin seeds, crushed or ground",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09103020,ITC-HS,"Turmeric, dried",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,09103030,ITC-HS,"Turmeric, powdered",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,10063010,ITC-HS,"Rice, parboiled",KGM,"DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)"
-IN,10063011,ITC-HS,"Rice, GI recognised (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
-IN,10063012,ITC-HS,"Basmati rice (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
-IN,10063019,ITC-HS,"Other rice (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
-IN,10063020,ITC-HS,"Rice, basmati",KGM,"DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)"
-IN,10063090,ITC-HS,"Rice, milled, other than parboiled or basmati",KGM,"DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)"
-IN,10063091,ITC-HS,"Rice, GI recognised (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
-IN,10063092,ITC-HS,"Basmati rice (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
-IN,10063099,ITC-HS,"Other rice (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
-IN,29023000,ITC-HS,Toluene,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,29051100,ITC-HS,Methanol (methyl alcohol),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,29051220,ITC-HS,Isopropyl alcohol (propan-2-ol),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,29141100,ITC-HS,Acetone,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,29141200,ITC-HS,Methyl ethyl ketone (butanone),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,29152100,ITC-HS,Acetic acid,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,30049099,ITC-HS,"Medicaments in measured doses, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,39011010,ITC-HS,"Polyethylene, linear low density (LLDPE), primary form",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,39011020,ITC-HS,"Polyethylene, low density (LDPE), primary form",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,39021000,ITC-HS,"Polypropylene, primary form",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,40111010,ITC-HS,"Tyres, new, radial, for passenger cars",C62,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,42033000,ITC-HS,"Belts and bandoliers of leather",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,52084290,ITC-HS,"Cotton fabric, woven, of yarns of different colours, plain weave, other",MTK,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,64039990,ITC-HS,"Footwear with leather uppers, other",PR,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,68022390,ITC-HS,"Granite, cut or worked, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,69072100,ITC-HS,"Ceramic tiles, water absorption up to 0.5%",MTK,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,73181600,ITC-HS,"Nuts of iron or steel",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,84133090,ITC-HS,"Fuel, oil or coolant pumps for engines, other",C62,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,84818090,ITC-HS,"Taps, cocks and valves, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,87089900,ITC-HS,"Motor vehicle parts and accessories, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,94036000,ITC-HS,"Wooden furniture, other",C62,DGFT Appendix 4R w.e.f. 2024-10-10
+country,code,valid_from,valid_to,schedule,description,unit,edition
+IN,03061711,2024-10-10,,ITC-HS,"Scampi, frozen, accelerated freeze-dried",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,03061719,2024-10-10,,ITC-HS,"Scampi, frozen, other than freeze-dried",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,03061720,2024-10-10,,ITC-HS,"Shrimps, vannamei, frozen",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,03061730,2024-10-10,,ITC-HS,"Shrimps, Indian white, frozen",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,03061740,2024-10-10,,ITC-HS,"Shrimps, black tiger, frozen",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,03061750,2024-10-10,,ITC-HS,"Shrimps, flower, frozen",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,03061790,2024-10-10,,ITC-HS,"Shrimps and prawns, warm-water, frozen, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,08013210,2024-10-10,,ITC-HS,"Cashew kernels, broken pieces",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,08013220,2024-10-10,,ITC-HS,"Cashew kernels, whole",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09024020,2024-10-10,,ITC-HS,"Black tea, leaf, in bulk packs",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09041130,2024-10-10,,ITC-HS,"Black pepper, garbled",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09041140,2024-10-10,,ITC-HS,"Black pepper, ungarbled",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09083120,2024-10-10,,ITC-HS,"Small cardamom, Alleppey green",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09093129,2024-10-10,,ITC-HS,"Cumin seeds, whole, not for sowing",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09093200,2024-10-10,,ITC-HS,"Cumin seeds, crushed or ground",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09103020,2024-10-10,,ITC-HS,"Turmeric, dried",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,09103030,2024-10-10,,ITC-HS,"Turmeric, powdered",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,10063010,2024-10-10,2025-04-30,ITC-HS,"Rice, parboiled",KGM,DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)
+IN,10063011,2025-05-01,,ITC-HS,"Rice, GI recognised (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063012,2025-05-01,,ITC-HS,Basmati rice (1006 30 1-),KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063019,2025-05-01,,ITC-HS,Other rice (1006 30 1-),KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063020,2024-10-10,2025-04-30,ITC-HS,"Rice, basmati",KGM,DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)
+IN,10063090,2024-10-10,2025-04-30,ITC-HS,"Rice, milled, other than parboiled or basmati",KGM,DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)
+IN,10063091,2025-05-01,,ITC-HS,"Rice, GI recognised (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063092,2025-05-01,,ITC-HS,Basmati rice (1006 30 9-),KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063099,2025-05-01,,ITC-HS,Other rice (1006 30 9-),KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,29023000,2024-10-10,,ITC-HS,Toluene,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,29051100,2024-10-10,,ITC-HS,Methanol (methyl alcohol),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,29051220,2024-10-10,,ITC-HS,Isopropyl alcohol (propan-2-ol),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,29141100,2024-10-10,,ITC-HS,Acetone,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,29141200,2024-10-10,,ITC-HS,Methyl ethyl ketone (butanone),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,29152100,2024-10-10,,ITC-HS,Acetic acid,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,30049099,2024-10-10,,ITC-HS,"Medicaments in measured doses, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,39011010,2024-10-10,,ITC-HS,"Polyethylene, linear low density (LLDPE), primary form",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,39011020,2024-10-10,,ITC-HS,"Polyethylene, low density (LDPE), primary form",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,39021000,2024-10-10,,ITC-HS,"Polypropylene, primary form",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,40111010,2024-10-10,,ITC-HS,"Tyres, new, radial, for passenger cars",C62,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,42033000,2024-10-10,,ITC-HS,Belts and bandoliers of leather,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,52084290,2024-10-10,,ITC-HS,"Cotton fabric, woven, of yarns of different colours, plain weave, other",MTK,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,64039990,2024-10-10,,ITC-HS,"Footwear with leather uppers, other",PR,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,68022390,2024-10-10,,ITC-HS,"Granite, cut or worked, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,69072100,2024-10-10,,ITC-HS,"Ceramic tiles, water absorption up to 0.5%",MTK,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,73181600,2024-10-10,,ITC-HS,Nuts of iron or steel,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,84133090,2024-10-10,,ITC-HS,"Fuel, oil or coolant pumps for engines, other",C62,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,84818090,2024-10-10,,ITC-HS,"Taps, cocks and valves, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,87089900,2024-10-10,,ITC-HS,"Motor vehicle parts and accessories, other",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,94036000,2024-10-10,,ITC-HS,"Wooden furniture, other",C62,DGFT Appendix 4R w.e.f. 2024-10-10

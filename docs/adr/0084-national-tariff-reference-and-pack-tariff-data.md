@@ -59,3 +59,22 @@ dates and must be read as of a date.
   tariff data by adding a module and a registry line.
 - Costing (sales) and incentive claims (money-india) can call `tariff_data(country)` for the
   same rates; claims stay with the incentive module (ADR 0045).
+
+## Amendment 2026-12-22: tariff lines are dated
+
+HS suggestions checked only the format and the 4-digit heading, so an invented ending under a real
+heading passed, and withdrawn lines sat beside their replacements.
+
+1. `tariff_lines` has `valid_from` (first day confirmed in force) and `valid_to` (last day,
+   inclusive; null while in force). The key is `(country, code, valid_from)`.
+2. The loader refuses the whole file when a line's heading is not in `hs_headings`, when one code
+   has two rows in force on the same day, or when a period ends before it starts.
+3. `GET /reference/tariff/{country}/lines?prefix=&on=` lists the full national codes in force on
+   `on` under a prefix of 4 or more digits, never the prefix itself. It answers 404 while
+   `AI_HS_SUGGEST_ENABLED` is off. The undated search is unchanged and still lists every period.
+4. Draft with AI drops a suggested code when we hold lines of its HS-6 subheading and the code is
+   not one of them in force today.
+5. **Known limit:** where we hold no line of the subheading, a suggestion still passes on format
+   and heading alone. It closes when suggestions are picked from retrieved lines, which must
+   happen before the switch goes on. A person's own code is never refused by this data, because
+   most subheadings are only partly loaded.

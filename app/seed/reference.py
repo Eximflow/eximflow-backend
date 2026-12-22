@@ -11,7 +11,9 @@ from __future__ import annotations
 import csv
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, ClassVar, Self
 
@@ -21,6 +23,8 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -277,20 +281,32 @@ class TariffLineRow(SeedRow):
     """A national tariff line (ADR 0084). The country's pack must accept the code (digit count,
     chapter); the description is our own paraphrase (ADR 0018)."""
 
-    key_fields: ClassVar[tuple[str, ...]] = ("country", "code")
+    key_fields: ClassVar[tuple[str, ...]] = ("country", "code", "valid_from")
 
     country: str = Field(pattern=r"^[A-Z]{2}$")
     code: str = Field(pattern=r"^[0-9]{6,12}$")
+    # The first day the line is confirmed in force, and its last day (empty: still in force).
+    valid_from: date
+    valid_to: date | None = None
     schedule: Text
     description: Text
     unit: str | None = Field(default=None, pattern=r"^[A-Z0-9]{2,3}$")
     edition: Text
 
+    @field_validator("code")
+    @classmethod
+    def _pack_accepts_the_code(cls, code: str, info: ValidationInfo) -> str:
+        country = info.data.get("country")
+        if country is not None:  # else the country's own error is reported
+            result = get_pack(country).validate_tariff_code(code)
+            if not result.ok:
+                raise ValueError(f"{country} pack refuses {code}: {result.message}")
+        return code
+
     @model_validator(mode="after")
-    def _pack_accepts_the_code(self) -> Self:
-        result = get_pack(self.country).validate_tariff_code(self.code)
-        if not result.ok:
-            raise ValueError(f"{self.country} pack refuses {self.code}: {result.message}")
+    def _period(self) -> Self:
+        if self.valid_to is not None and self.valid_to < self.valid_from:
+            raise ValueError("valid_to is before valid_from")
         return self
 
     def to_record(self) -> Record:
@@ -375,6 +391,24 @@ def _check_references(data: Mapping[str, list[SeedRow]]) -> None:
         )
         if missing:
             raise SeedDataError(f"{table}.{column} refers to unknown {parent}: {missing[:10]}")
+    _check_tariff_lines(data)
+
+
+def _check_tariff_lines(data: Mapping[str, list[SeedRow]]) -> None:
+    """Every line sits under a heading we hold, and a code is one line on any given date."""
+    headings = {r.key()[0] for r in data["hs_headings"]}
+    rows = [r for r in data["tariff_lines"] if isinstance(r, TariffLineRow)]
+    orphans = sorted({r.code for r in rows if r.code[:4] not in headings})
+    if orphans:
+        raise SeedDataError(f"tariff_lines have no parent in hs_headings: {orphans[:10]}")
+    rows.sort(key=lambda r: (r.country, r.code, r.valid_from))
+    for earlier, later in pairwise(rows):
+        same = (earlier.country, earlier.code) == (later.country, later.code)
+        if same and (earlier.valid_to is None or later.valid_from <= earlier.valid_to):
+            raise SeedDataError(
+                f"tariff_lines: {later.country} {later.code} has overlapping dates"
+                f" (from {earlier.valid_from} and from {later.valid_from})"
+            )
 
 
 async def load_reference(
