@@ -159,6 +159,9 @@ Rules added by this plan:
 | `GET/PUT /products/{id}/dangerous-goods` | DG data | PRD-03d | C1 | main |
 | `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | main |
 | `GET /products/{id}/classifications` · `GET/PUT …/{country}` | National tariff codes (export and import), export policy and incentive rates per pack, effective-dated (`?date=`) | PRD-03b | C1 | main |
+| `GET /products/{id}/hs-classification?country=` | Saved code, latest HS suggestion and decision history (off with `AI_HS_SUGGEST_ENABLED`) | PRD-03b | C1 | main |
+| `POST /products/{id}/hs-classification/runs` | Up to three tariff lines in force, or one question | PRD-03b | C1 | main |
+| `POST /products/{id}/hs-classification/decisions` | Approve, correct or reject the suggested code | PRD-03b | C1 | main |
 | `GET/PUT /products/{id}/units` | Unit conversions | PRD-03c | C1 | main |
 | `GET/PUT/DELETE /products/{id}/bom` · `GET /products/{id}/bom/revisions` | Bill of materials (revisions, cycle check) | PRD-03 | C1 | main |
 | `GET/POST /products/{id}/packings` · `GET/PATCH/DELETE …/{packing_id}` | Packing configurations (package type, inner packs, net/tare/gross, dimensions and CBM, per pallet, per container type); `DELETE` archives (409 while live price lists use it) | PRD-03c, PRD-04 | C1 | main |
