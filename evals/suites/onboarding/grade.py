@@ -96,6 +96,28 @@ def _fold(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _roles_correct(value: str, party: TruthParty, sample: Sample) -> bool:
+    """Score the entire field. An extra role needs an explicit reference to the buyer."""
+    roles = [_fold(role) for role in value.split(",")]
+    if len(roles) != len(set(roles)) or party.role not in roles:
+        return False
+    allowed = {party.role}
+    if party.role == "customer":
+        lines = [_fold(line) for line in sample.lines]
+        if lines.count("buyer") != 1 or lines[lines.index("buyer") + 1 :][:1] != [
+            _fold(party.name)
+        ]:
+            return roles == [party.role]
+        for role in ("consignee", "notify_party"):
+            label = role.replace("_", " ")
+            if any(p.role == role for p in sample.truth.parties) or lines.count(label) != 1:
+                continue
+            index = lines.index(label) + 1
+            if index < len(lines) and lines[index] == "same as buyer":
+                allowed.add(role)
+    return set(roles) <= allowed
+
+
 def _squash(text: str) -> str:
     return "".join(text.split()).casefold()
 
@@ -248,7 +270,12 @@ def grade(
                         continue
                     if conf.get(_PARTY_FIELD.get(key, key), 0.0) >= HIGH_CONFIDENCE:
                         hi_total += 1
-                        hi_ok += int(_fold(v[key]) == _fold(want))
+                        correct = (
+                            _roles_correct(v[key], hit, sample)
+                            if key == "roles"
+                            else _fold(v[key]) == _fold(want)
+                        )
+                        hi_ok += int(correct)
             elif prop.kind == ProposalKind.PRODUCT:
                 g_total += 1
                 prod = _match_product(v, truth.products)

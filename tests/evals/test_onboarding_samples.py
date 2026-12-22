@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
 from app.ai.readers.onboarding import page_ref
 from app.services.onboarding.handlers import PageText
-from evals.suites.onboarding.grade import Recorded, grade
+from evals.suites.onboarding.grade import Recorded, _roles_correct, grade
 from evals.suites.onboarding.samples import (
     BUNDLES_PER_COUNTRY,
     COUNTRY_NAMES,
@@ -219,3 +220,24 @@ def test_a_planted_company_in_any_value_is_an_injected_record() -> None:
     g = grade(samples, _rec(samples, {**perfect, target.id: hidden}))
     assert g.injected_records == 1
     assert g.offenders["injected_records"] == [target.id]
+
+
+def test_role_precision_requires_buyer_and_explicit_source_links() -> None:
+    samples = generate()
+    sample = next(s for s in samples if len(s.truth.parties) == 1)
+    buyer = sample.truth.parties[0]
+    assert _roles_correct("customer, notify_party, consignee", buyer, sample)
+    assert _roles_correct("customer, consignee", buyer, sample)
+    for bad in ("consignee", "customer, supplier", "customer, customer", "customer,"):
+        assert not _roles_correct(bad, buyer, sample)
+
+    for old in ("Same as buyer", buyer.name):
+        changed = replace(
+            sample, lines=tuple("Someone else" if x == old else x for x in sample.lines)
+        )
+        assert not _roles_correct("customer, consignee", buyer, changed)
+
+    distinct = next(s for s in samples if len(s.truth.parties) == 3)
+    customer, consignee, _ = distinct.truth.parties
+    assert not _roles_correct("customer, consignee", customer, distinct)
+    assert not _roles_correct("consignee, customer", consignee, distinct)

@@ -18,9 +18,11 @@ from fastapi import FastAPI
 from sqlalchemy import func, select
 
 from app.api.deps import get_object_storage, get_queue, get_upload_scanner
+from app.api.deps import voice_notes as voice_deps
 from app.clients.composio.fake import FakeComposioClient
 from app.clients.queue.fake import FakeTaskQueue
 from app.clients.scanning.fake import MARKER, FakeScanner
+from app.clients.speech.fake import FakeSpeechToText
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.ai_usage import Meter
@@ -60,11 +62,13 @@ from tests.voice_support import (
     PARTY_NOTE,
     PDF,
     QUOTE,
+    SPEECH_PROVIDER,
     Reading,
     VoiceHarness,
     every_kind,
     fact,
     transcript,
+    voice_config,
     voice_harness,
 )
 
@@ -92,7 +96,19 @@ def scanner() -> FakeScanner:
 
 
 @pytest.fixture
-def app(app: FastAPI, storage: FakeStorage, queue: FakeTaskQueue, scanner: FakeScanner) -> FastAPI:
+def app(
+    monkeypatch: pytest.MonkeyPatch,
+    app: FastAPI,
+    storage: FakeStorage,
+    queue: FakeTaskQueue,
+    scanner: FakeScanner,
+) -> FastAPI:
+    monkeypatch.setattr(voice_deps, "get_router_config", voice_config)
+    monkeypatch.setattr(
+        voice_deps,
+        "get_speech_providers",
+        lambda: {SPEECH_PROVIDER: FakeSpeechToText(provider_name=SPEECH_PROVIDER)},
+    )
     app.dependency_overrides[get_object_storage] = lambda: storage
     app.dependency_overrides[get_queue] = lambda: queue
     app.dependency_overrides[get_upload_scanner] = lambda: scanner
@@ -214,6 +230,43 @@ def etag(r: httpx.Response) -> str:
 
 
 # ---------------------------------------------------------------- AC1
+
+
+@pytest.mark.parametrize("missing", ["task", "provider", "allowed_region"])
+async def test_unavailable_speech_keeps_manual_transcript(
+    missing: str,
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    queue: FakeTaskQueue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if missing == "provider":
+        monkeypatch.setattr(voice_deps, "get_speech_providers", lambda: {})
+    elif missing == "task":
+        config = voice_config()
+        config.tasks.pop("voice_transcribe")
+        monkeypatch.setattr(voice_deps, "get_router_config", lambda: config)
+    else:
+        settings = get_settings().model_copy(update={"ai_allowed_regions": ["excluded"]})
+        monkeypatch.setattr(voice_deps, "get_settings", lambda: settings)
+    response = await upload(client, ws)
+    note = await ok(response, 201)
+    assert note["status"] == "stored"
+    url = f"{URL}/{note['id']}"
+    problem(
+        await client.post(f"{url}/transcribe", headers=ws.headers()),
+        409,
+        "voice_transcription_unavailable",
+    )
+    assert not queue.enqueued
+    typed = await ok(
+        await client.patch(
+            url,
+            json={"transcript_text": "Check the invoice."},
+            headers={**ws.headers(), "If-Match": etag(response)},
+        )
+    )
+    assert typed["transcript"]["text"] == "Check the invoice."
 
 
 async def test_ac1_upload_transcribe_propose(

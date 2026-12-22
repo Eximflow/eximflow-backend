@@ -290,6 +290,7 @@ class UploadedAudio:
 @dataclass(frozen=True)
 class VoiceSettings:
     signed_url_ttl: timedelta
+    transcription_available: bool = False
 
 
 @dataclass(frozen=True)
@@ -424,7 +425,9 @@ class VoiceNoteService:
             )
         )
         await self._record(note, AuditAction.CREATE, "voice_note.uploaded", COPY["uploaded"])
-        if await self._features.mode(AIFeature.VOICE_NOTES) in (AIMode.ON, AIMode.SHADOW):
+        if self._settings.transcription_available and await self._features.mode(
+            AIFeature.VOICE_NOTES
+        ) in (AIMode.ON, AIMode.SHADOW):
             await self._enqueue(note)
         await self._r.notes.refresh(note)
         return await self._read(note)
@@ -440,6 +443,8 @@ class VoiceNoteService:
             raise _conflict("busy", "voice_note_busy")
         if note.status == VoiceNoteStatus.TRANSCRIBED.value:
             raise _conflict("already_transcribed", "voice_note_transcribed")
+        if not self._settings.transcription_available:
+            raise _conflict("transcription_unavailable", "voice_transcription_unavailable")
         await self._enqueue(note)
         return await self._read(note)
 
