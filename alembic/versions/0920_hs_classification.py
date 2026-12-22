@@ -1,10 +1,12 @@
-"""HS classification runs and decisions (ADR 0084 amendment 2): two tenant tables, forced RLS."""
+"""HS classification runs and decisions (ADR 0084 amendment 2): two tenant tables, forced RLS.
+
+The app role cannot UPDATE either table: both are history."""
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.db.rls import tenant_rls_sql
+from app.db.rls import APP_ROLE, tenant_rls_sql
 
 revision = "0920"
 down_revision = "0919"
@@ -111,6 +113,8 @@ def upgrade() -> None:
     for table in (RUNS, DECISIONS):
         for stmt in tenant_rls_sql(table):
             op.execute(stmt)
+        # History: rows are added, never edited. DELETE stays for erasing a workspace.
+        op.execute(f"REVOKE UPDATE ON {table} FROM {APP_ROLE}")
 
 
 def downgrade() -> None:
