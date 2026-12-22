@@ -78,3 +78,24 @@ heading passed, and withdrawn lines sat beside their replacements.
    and heading alone. It closes when suggestions are picked from retrieved lines, which must
    happen before the switch goes on. A person's own code is never refused by this data, because
    most subheadings are only partly loaded.
+
+## Amendment 2 (2026-12-22): suggestions, questions and decisions
+
+1. **Runs** (`hs_classification_runs`): each request for a suggestion stores the product facts
+   used, their fingerprint (`app/rules/hs_facts.py`), the tariff lines offered (at most three, in
+   force on the classification date) and any question still open. A run never changes the product.
+2. **Decisions** (`hs_classification_decisions`): a person approves an offered code, corrects it
+   to another, or rejects the suggestion. Rows are only ever added, with the tariff line as it
+   stood, the code saved before and who decided. The repository has no update or delete; the
+   database does not enforce this.
+3. **Check at save**: approving or correcting needs a full national export code that is a line in
+   force on the classification date. Where we hold no line of the HS-6 subheading we cannot
+   confirm the code, so the decision is refused. A person can still enter it by hand
+   (`PUT /products/{id}/classifications/{country}`), which this check does not touch.
+4. The save goes through the existing classification write in the same transaction: `If-Match`,
+   audit and event are the same, and the import code and notes stay. A rejection changes nothing
+   on the product. A run made before the product's facts changed is refused (409 `hs_run_stale`).
+5. **What reopens review**: while the saved export code is still the one last approved or
+   corrected, the overview reports `facts_changed` when the fingerprint differs from the
+   decision's, and `line_not_in_force` when the code is not in force on the date asked. It only
+   reports: the saved code stays until a person decides again.
