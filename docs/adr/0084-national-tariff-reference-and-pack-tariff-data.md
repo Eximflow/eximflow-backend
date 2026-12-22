@@ -71,15 +71,19 @@ heading passed, and withdrawn lines sat beside their replacements.
    has two rows in force on the same day, or when a period ends before it starts.
 3. `GET /reference/tariff/{country}/lines?prefix=&on=` lists the full national codes in force on
    `on` under a prefix of 4 or more digits, never the prefix itself. It answers 404 while
-   `AI_HS_SUGGEST_ENABLED` is off. The undated search is unchanged and still lists every period.
+   `AI_HS_CLASSIFICATION_ENABLED` is off. The undated search is unchanged and still lists every
+   period.
 4. Draft with AI drops a suggested code when we hold lines of its HS-6 subheading and the code is
    not one of them in force today.
 5. **Known limit:** where we hold no line of the subheading, a suggestion still passes on format
-   and heading alone. It closes when suggestions are picked from retrieved lines, which must
-   happen before the switch goes on. A person's own code is never refused by this data, because
-   most subheadings are only partly loaded.
+   and heading alone. Amendment 2's suggestions don't have this limit: they are picked from
+   retrieved lines and have their own switch. A person's own code is never refused by this data,
+   because most subheadings are only partly loaded.
 
 ## Amendment 2 (2026-12-22): suggestions, questions and decisions
+
+Everything here, and the dated lookup, is behind `AI_HS_CLASSIFICATION_ENABLED` (default off).
+`AI_HS_SUGGEST_ENABLED` covers only the HS code in Draft with AI, so either can be on alone.
 
 1. **Runs** (`hs_classification_runs`): each request for a suggestion stores the product facts
    used, their fingerprint (`app/rules/hs_facts.py`), the tariff lines offered (at most three, in

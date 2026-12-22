@@ -24,7 +24,7 @@ from tests.integration.test_ai_drafts_api import (  # noqa: F401 - fixtures
 
 @pytest.fixture(autouse=True)
 def hs_on(deployment: Any) -> None:
-    deployment(AI_HS_SUGGEST_ENABLED="true")
+    deployment(AI_HS_CLASSIFICATION_ENABLED="true")
 
 
 async def test_suggest_approve_and_review_again(

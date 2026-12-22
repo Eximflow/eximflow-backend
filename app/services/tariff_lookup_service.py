@@ -2,8 +2,8 @@
 checked against.
 
 Deterministic, no model. A partial code answers the full national codes under it, never itself, so
-a prefix can be searched but not picked. Off (404) until HS suggestions are switched on
-(`AI_HS_SUGGEST_ENABLED`); the undated search `GET /reference/tariff/{country}` is unchanged.
+a prefix can be searched but not picked. Off (404) until HS classification is switched on
+(`AI_HS_CLASSIFICATION_ENABLED`); the undated search `GET /reference/tariff/{country}` is unchanged.
 """
 
 from __future__ import annotations

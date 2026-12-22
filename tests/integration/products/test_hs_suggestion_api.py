@@ -40,7 +40,7 @@ ASK: dict[str, Any] = {"country": "IN", "on": "2026-12-22"}
 
 @pytest.fixture(autouse=True)
 def hs_on(deployment: Any) -> None:
-    deployment(AI_HS_SUGGEST_ENABLED="true")
+    deployment(AI_HS_CLASSIFICATION_ENABLED="true")
 
 
 def url(product_id: str) -> str:
@@ -158,7 +158,8 @@ async def test_404_while_the_deployment_switch_is_off(
     client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider, deployment: Any
 ) -> None:
     p = await shrimp(client, ws)
-    deployment(AI_HS_SUGGEST_ENABLED="false")
+    # The switch of Draft with AI (#97) is a separate one and does not open this.
+    deployment(AI_HS_CLASSIFICATION_ENABLED="false", AI_HS_SUGGEST_ENABLED="true")
     r = await client.post(url(p["id"]), json=ASK, headers=ws.headers())
     assert r.status_code == 404
     assert (fake_llm.calls, await stored(ws)) == ([], [])

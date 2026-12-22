@@ -1,5 +1,5 @@
 """`GET /reference/tariff/{country}/lines` and the check HS suggestions go through (ADR 0084
-amendment): only full national codes in force on the date; off with `AI_HS_SUGGEST_ENABLED`."""
+amendment): only full national codes in force on the date; off with `AI_HS_CLASSIFICATION_ENABLED`."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ async def tariff_lines(owner_sessions: async_sessionmaker[AsyncSession]) -> None
 
 @pytest.fixture
 def switched_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("AI_HS_SUGGEST_ENABLED", "true")
+    monkeypatch.setenv("AI_HS_CLASSIFICATION_ENABLED", "true")
     get_settings.cache_clear()
     yield
     monkeypatch.undo()

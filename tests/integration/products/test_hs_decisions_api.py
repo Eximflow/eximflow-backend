@@ -41,7 +41,7 @@ async def tariff_lines(owner_sessions: async_sessionmaker[AsyncSession]) -> None
 
 @pytest.fixture(autouse=True)
 def switched_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("AI_HS_SUGGEST_ENABLED", "true")
+    monkeypatch.setenv("AI_HS_CLASSIFICATION_ENABLED", "true")
     get_settings.cache_clear()
     yield
     monkeypatch.undo()
@@ -226,7 +226,7 @@ async def test_off_until_switched_on(
     client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pid = await shrimp(client, ws)
-    monkeypatch.setenv("AI_HS_SUGGEST_ENABLED", "false")
+    monkeypatch.setenv("AI_HS_CLASSIFICATION_ENABLED", "false")
     get_settings.cache_clear()
     r = await client.get(url(pid), params={"country": "IN"}, headers=ws.headers())
     assert r.status_code == 404

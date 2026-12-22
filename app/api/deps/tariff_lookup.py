@@ -12,4 +12,6 @@ from app.services.tariff_lookup_service import TariffLookupService
 def get_tariff_lookup_service(
     db: AsyncSession = Depends(get_reference_db),
 ) -> TariffLookupService:
-    return TariffLookupService(TariffRepository(db), enabled=get_settings().ai_hs_suggest_enabled)
+    return TariffLookupService(
+        TariffRepository(db), enabled=get_settings().ai_hs_classification_enabled
+    )

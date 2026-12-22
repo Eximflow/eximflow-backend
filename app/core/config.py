@@ -183,6 +183,10 @@ class Settings(BaseSettings):
     # passes; off, the draft never calls `hs_suggest` and `hs_code` is a plain gap.
     ai_hs_suggest_enabled: bool = False
     # --- end #97
+    # HS classification on a product (ADR 0084 amendment 2): suggestions picked from dated tariff
+    # lines, and a person's decisions. Separate from the draft's switch above; off until its
+    # accuracy is measured on specialist-labelled products.
+    ai_hs_classification_enabled: bool = False
     # --- #179 compliance assistance (ADR 0080 amendment): suggestions only, a person decides.
     ai_compliance_assist_enabled: bool = True
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
