@@ -86,8 +86,8 @@ heading passed, and withdrawn lines sat beside their replacements.
    force on the classification date) and any question still open. A run never changes the product.
 2. **Decisions** (`hs_classification_decisions`): a person approves an offered code, corrects it
    to another, or rejects the suggestion. Rows are only ever added, with the tariff line as it
-   stood, the code saved before and who decided. The repository has no update or delete; the
-   database does not enforce this.
+   stood, the code saved before and who decided. The app role has
+   no UPDATE on either table; DELETE stays so a workspace can be erased.
 3. **Check at save**: approving or correcting needs a full national export code that is a line in
    force on the classification date. Where we hold no line of the HS-6 subheading we cannot
    confirm the code, so the decision is refused. A person can still enter it by hand
