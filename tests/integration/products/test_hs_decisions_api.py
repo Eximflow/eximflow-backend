@@ -269,7 +269,13 @@ async def test_no_row_can_be_written_for_another_workspace(
     with pytest.raises(DBAPIError, match="row-level security"):
         async with tenant_session(context(ws), ws.sessions) as s:
             await s.execute(
-                text(f"UPDATE {table} SET tenant_id = :other"), {"other": other_ws.tenant_id}
+                # A copy of our own row under the other workspace's id (history can't be updated).
+                text(
+                    f"INSERT INTO {table} SELECT (jsonb_populate_record(t, jsonb_build_object("
+                    " 'id', gen_random_uuid(), 'tenant_id', CAST(:other AS text)))).*"
+                    f" FROM {table} t"
+                ),
+                {"other": str(other_ws.tenant_id)},
             )
 
 

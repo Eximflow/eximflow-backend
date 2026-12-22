@@ -1,4 +1,4 @@
-"""Row-level security for every tenant table of migrations 0050 and 0920: another workspace can't read,
+"""Row-level security for every tenant table of migration 0050: another workspace can't read,
 change or delete them even with direct SQL as the app role, nor insert rows into this one; the
 reference table `tariff_lines` is read-only for the app; the record subject CHECKs take
 `price_list`."""
@@ -17,7 +17,6 @@ from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
-from tests.integration.products.hs_support import hs_decision, hs_run
 from tests.integration.products.support import (
     PRODUCTS,
     line,
@@ -40,8 +39,6 @@ TABLES = (
     "price_list_buyers",
     "price_list_lines",
     "price_list_breaks",
-    "hs_classification_runs",
-    "hs_classification_decisions",
 )
 
 
@@ -76,8 +73,6 @@ async def filled(client: httpx.AsyncClient, ws: Workspace) -> Workspace:
         pl,
         [line(p["id"], packing_id=d["id"], breaks=[{"min_quantity": "10", "unit_price": "1"}])],
     )
-    await hs_run(ws, p["id"], "29141100")
-    await hs_decision(ws, p["id"], code="29141100")
     return ws
 
 
