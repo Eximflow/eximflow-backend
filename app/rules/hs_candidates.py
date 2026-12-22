@@ -24,7 +24,16 @@ MAX_TERMS: Final = 24
 
 # Names for the same goods. Every name in a row finds the lines that use any other.
 SYNONYMS: Final[tuple[tuple[str, ...], ...]] = (
-    ("prawn", "shrimp"),
+    # With the genera exporters write alone; the species still has to be stated.
+    (
+        "prawn",
+        "shrimp",
+        "penaeus",
+        "fenneropenaeus",
+        "metapenaeus",
+        "marsupenaeus",
+        "parapenaeopsis",
+    ),
     ("scampi", "macrobrachium"),
     ("vannamei", "whiteleg", "white leg", "litopenaeus"),
     ("black tiger", "monodon"),

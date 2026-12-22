@@ -39,7 +39,17 @@ def found(
 
 @pytest.mark.parametrize(
     "name",
-    ["Frozen shrimp", "PRAWNS, frozen", "Vannamei HLSO", "Scampi", "Black tigers", "monodon"],
+    [
+        "Frozen shrimp",
+        "PRAWNS, frozen",
+        "Vannamei HLSO",
+        "Scampi",
+        "Black tigers",
+        "monodon",
+        "Fenneropenaeus indicus, headless",
+        "Penaeus merguiensis",
+        "Metapenaeus dobsoni PUD",
+    ],
 )
 def test_any_trade_name_brings_the_whole_subheading(name: str) -> None:
     assert found(name) == SHRIMP
@@ -113,7 +123,10 @@ def test_terms_are_bounded_and_the_sql_pattern_holds_no_text_as_written() -> Non
     assert len(terms) == MAX_TERMS
     assert sql_pattern(search_terms([("frozen", 2)])) is None
     pattern = sql_pattern(search_terms([("shrimp') OR 1=1 -- .* (x|", 2)])) or ""
-    assert pattern == r"\m((prawn|prawns)|(shrimp|shrimps))\M"
+    names = ["prawn", "shrimp"]
+    genera = ["penaeus", "fenneropenaeus", "metapenaeus", "marsupenaeus", "parapenaeopsis"]
+    either = [f"({n}|{n}s)" for n in names] + [f"({g}|{g}es)" for g in genera]
+    assert pattern == rf"\m({'|'.join(either)})\M"
 
 
 def test_singular_and_ids() -> None:
