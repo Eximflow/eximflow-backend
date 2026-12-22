@@ -220,6 +220,18 @@ async def test_unknown_ids_duplicates_and_unsupported_options_are_dropped() -> N
     assert (read.options[0].supporting, read.options[0].opposing) == (["f1"], [])
 
 
+async def test_the_surest_option_comes_first() -> None:
+    w = World(name="Frozen shrimp")
+    w.reader.answer = lambda ids: {
+        "options": [
+            option(ids["03061720"], confidence=0.3),
+            option(ids["03061711"], confidence=0.3),
+            option(ids["03061719"], confidence=0.6),
+        ]
+    }
+    assert codes(await w.ask()) == ["03061719", "03061720", "03061711"]
+
+
 async def test_injected_instructions_add_no_code() -> None:
     w = World(
         name="Frozen shrimp",

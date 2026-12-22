@@ -35,6 +35,8 @@ def checked(
         option = _option(ranked, candidates, stated, codes)
         if option is not None and all(o.line.code != option.line.code for o in options):
             options.append(option)
+    # Models don't reliably put the best first; equal ones keep the model's order.
+    options.sort(key=lambda o: -o.confidence)
     answered = {f.fact for f in facts if f.source == "answer"}
     return options, _question(ranking.question, candidates, answered, codes)
 

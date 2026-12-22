@@ -102,7 +102,7 @@ async def test_approve_then_read_it_back(client: httpx.AsyncClient, ws: Workspac
     made = await ok(await decide(client, ws, pid, "approved", run_id=run, code="0306.17.20"), 201)
     assert made["classification"]["export_tariff"]["code"] == SHRIMP
     assert made["decision"]["decided_by"] == str(ws.owner_id)
-    assert made["decision"]["description"] == "Shrimps, vannamei, frozen"
+    assert made["decision"]["description"] == "Shrimps, vannamei (Litopenaeus vannamei), frozen"
 
     o = await overview(client, ws, pid)
     assert o["classification"]["version"] == 1

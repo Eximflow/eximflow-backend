@@ -58,7 +58,10 @@ def test_facts_are_untrusted_and_lines_are_trusted() -> None:
     lines = candidate_ids(in_force(ON)[:2])
     prompt = get_prompt_registry().get("hs_rank", "v1")
     system = prompt.render({"candidates": candidates_text(lines)})
-    assert "c1 | 03061711 | Scampi, frozen, accelerated freeze-dried | 0306 Crustaceans" in system
+    assert (
+        "c1 | 03061711 | Scampi (Macrobrachium spp.), frozen, accelerated freeze-dried | 0306 Crustaceans"
+        in system
+    )
     assert "Shrimp <" not in system
     assert "agent" not in prompt.body.lower()
 
