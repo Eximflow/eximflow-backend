@@ -770,3 +770,23 @@ tasks:
     cost_ceiling_usd: "2.00"
     allow_bank_details: false
   # --- end #169
+  # --- ADR 0084 amendment 2: chooses among tariff lines we retrieved, by candidate id, or asks one
+  # question. Same tier and models as hs_suggest, which stays the "Draft with AI" task.
+  hs_rank:
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: hs_ranking.v1
+    effort: medium
+    max_tokens: 2048
+    timeout_s: 90
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+    # Its frontier escalation is ready but OFF: which tasks may escalate is a reviewed list
+    # (tests/ai/test_router_escalation.py). To switch on, add hs_rank there and uncomment:
+    # escalation: {tier: frontier, cost_ceiling_usd: "0.30", min_confidence: "0.6", max_weak: 0, required: [suggestion]}
+  # --- end

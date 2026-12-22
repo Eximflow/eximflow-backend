@@ -1,7 +1,7 @@
 """When is a low-cost answer not good enough? (ADR 0013 Amendment 2, #615)
 
 Pure rules, no router imports. `answered` reads the model's own confidence per key out of one of
-the three supported schemas; `decide` turns that and an `EscalationSpec` into an escalation
+the supported schemas; `decide` turns that and an `EscalationSpec` into an escalation
 reason, or None when the answer stands. The floor is the model's own number, fixed per task in
 `tasks.yaml`; tenant auto-accept thresholds (ADR 0048) still decide acceptance downstream.
 """
@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.ai.router.config import ESCALATION_SCHEMAS, EscalationSpec
 from app.ai.schemas.document_extraction import DocumentReading
 from app.ai.schemas.form_draft import FormDraft
+from app.ai.schemas.hs_ranking import HsRanking
 from app.ai.schemas.hs_suggestions import HsSuggestions
 from app.ai.schemas.template_draft import TemplateDraft
 
@@ -46,6 +47,12 @@ def answered(output: BaseModel) -> dict[str, float]:
     elif isinstance(output, HsSuggestions):
         if output.suggestions:
             found[SUGGESTION_KEY] = max(s.confidence for s in output.suggestions)
+    elif isinstance(output, HsRanking):
+        # A question is a complete answer: it says what is missing, not that the model is unsure.
+        if output.question is not None:
+            found[SUGGESTION_KEY] = 1.0
+        elif output.options:
+            found[SUGGESTION_KEY] = max(o.confidence for o in output.options)
     else:
         raise TypeError(f"no escalation rule for {type(output).__name__}")
     return found

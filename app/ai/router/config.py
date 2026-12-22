@@ -290,3 +290,7 @@ def get_router_config() -> RouterConfig:
 # `tasks.yaml` only once a committed recording passes the `template_sample` gate.
 ESCALATION_SCHEMAS = ESCALATION_SCHEMAS | {"template_draft.v1"}
 # --- end
+
+# --- ADR 0084 amendment 2: `hs_rank` may escalate like `hs_suggest`; still off in `tasks.yaml`.
+ESCALATION_SCHEMAS = ESCALATION_SCHEMAS | {"hs_ranking.v1"}
+# --- end
