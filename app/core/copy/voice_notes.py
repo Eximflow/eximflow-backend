@@ -19,6 +19,7 @@ VOICE_NOTES: Final[dict[str, str]] = {
     "subject_pair": "Give both the record type and the record, or neither.",
     "archived": "This voice note is archived: restore it first.",
     "not_archived": "This voice note isn't archived.",
+    "transcription_unavailable": "Automatic transcription is unavailable. Your recording is saved. Type the transcript instead.",
     "busy": "This voice note is being transcribed. Try again in a minute.",
     "already_transcribed": "This voice note already has a transcript: edit it instead.",
     "party_note_read_only": (

@@ -7,6 +7,7 @@ from datetime import timedelta
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.router.config import get_router_config
 from app.api.deps.base import (
     DB,
     approval_settings,
@@ -23,6 +24,7 @@ from app.api.deps.base import (
 )
 from app.clients.queue.base import TaskQueue
 from app.clients.scanning.base import VirusScanner
+from app.clients.speech.factory import get_speech_providers
 from app.clients.storage.base import ObjectStorage
 from app.core.config import get_settings
 from app.core.tenancy import TenantContext
@@ -47,11 +49,29 @@ from app.services.memory_service import MemoryService
 from app.services.subject_access import SubjectAccess
 from app.services.task_service import TaskService
 from app.services.voice_service import (
+    VOICE_TRANSCRIBE,
     AcceptTargets,
     VoiceNoteService,
     VoiceRepositories,
     VoiceSettings,
 )
+
+
+def _transcription_available() -> bool:
+    """Match the worker's task, provider and cell-region requirements before queueing."""
+    config = get_router_config()
+    task = config.tasks.get(VOICE_TRANSCRIBE)
+    if task is None or task.mode != "transcribe":
+        return False
+    providers = get_speech_providers()
+    regions = set(get_settings().ai_allowed_regions)
+    for model in config.candidates(VOICE_TRANSCRIBE):
+        spec = config.speech_models[model]
+        if spec.provider in providers and (
+            not regions or not regions.isdisjoint(spec.allowed_regions)
+        ):
+            return True
+    return False
 
 
 def get_voice_note_service(
@@ -99,6 +119,9 @@ def get_voice_note_service(
         scanner,
         queue,
         features,
-        VoiceSettings(signed_url_ttl=timedelta(seconds=get_settings().document_signed_url_ttl_s)),
+        VoiceSettings(
+            signed_url_ttl=timedelta(seconds=get_settings().document_signed_url_ttl_s),
+            transcription_available=_transcription_available(),
+        ),
         AcceptTargets(tasks=tasks, comments=comments, approvals=approvals, memory=memory),
     )
