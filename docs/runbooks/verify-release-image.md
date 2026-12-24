@@ -1,5 +1,7 @@
 # Verify a release image
 
+> **Repo moved 2026-12-10:** `kushalninjatech/eximflow-backend` → `Eximflow/eximflow-backend`. Images released before the move carry the old identity: verify those with `kushalninjatech` in place of `Eximflow` below.
+
 Every image pushed by `.github/workflows/release.yml` is signed by digest with Sigstore cosign (keyless, GitHub OIDC) and carries a CycloneDX SBOM attestation. Verify before deploying an image you did not just build (ASVS 10.3.1, 14.2.4).
 
 The release workflow is disabled until the AWS side exists (`RELEASE_ENABLED`); these steps apply once images are being pushed.
@@ -17,19 +19,19 @@ DIGEST=sha256:<digest>
 TAG=vX.Y.Z
 
 cosign verify \
-  --certificate-identity "https://github.com/kushalninjatech/eximflow-backend/.github/workflows/release.yml@refs/tags/${TAG}" \
+  --certificate-identity "https://github.com/Eximflow/eximflow-backend/.github/workflows/release.yml@refs/tags/${TAG}" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   "${IMAGE}@${DIGEST}"
 ```
 
-To accept any tag of this workflow, replace `--certificate-identity` with `--certificate-identity-regexp "^https://github.com/kushalninjatech/eximflow-backend/\.github/workflows/release\.yml@refs/tags/v.*$"`.
+To accept any tag of this workflow, replace `--certificate-identity` with `--certificate-identity-regexp "^https://github.com/Eximflow/eximflow-backend/\.github/workflows/release\.yml@refs/tags/v.*$"`.
 
 ## Verify the SBOM attestation
 
 ```sh
 cosign verify-attestation \
   --type cyclonedx \
-  --certificate-identity "https://github.com/kushalninjatech/eximflow-backend/.github/workflows/release.yml@refs/tags/${TAG}" \
+  --certificate-identity "https://github.com/Eximflow/eximflow-backend/.github/workflows/release.yml@refs/tags/${TAG}" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   "${IMAGE}@${DIGEST}" \
   | jq -r '.payload | @base64d | fromjson | .predicate.components | length'

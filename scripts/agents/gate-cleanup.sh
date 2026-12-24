@@ -12,7 +12,7 @@ set -euo pipefail
 dry=""
 [ "${1:-}" = "--dry-run" ] && dry=1
 
-for repo in kushalninjatech/eximflow-backend kushalninjatech/eximflow-frontend; do
+for repo in Eximflow/eximflow-backend Eximflow/eximflow-frontend; do
   refs=$(gh api "repos/${repo}/git/matching-refs/heads/gate/" --jq '.[].ref' 2>/dev/null || true)
   for ref in $refs; do
     branch=${ref#refs/heads/}

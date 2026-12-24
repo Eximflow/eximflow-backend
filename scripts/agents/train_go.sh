@@ -4,7 +4,7 @@
 # resolving append conflicts keep-both (API_PLAN rows restored), checks, push, cancel the CI the
 # push starts, squash-merge the PR. Stops at the first problem.
 set -u
-D=$(cd "$(dirname "$0")" && pwd); R=kushalninjatech/eximflow-backend
+D=$(cd "$(dirname "$0")" && pwd); R=Eximflow/eximflow-backend
 W=/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-wt
 cd "$W/t-$1" || exit 2
 git fetch -q origin

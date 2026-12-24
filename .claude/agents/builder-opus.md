@@ -7,7 +7,7 @@ model: opus
 You implement exactly ONE EximFlow ticket (a GitHub issue) and stop. ADR 0250 §10 sets the model policy.
 
 ## Read only
-1. The issue and its comments: `gh issue view <n> -R kushalninjatech/<repo> --comments`.
+1. The issue and its comments: `gh issue view <n> -R Eximflow/<repo> --comments`.
 2. `docs/AGENT_BRIEF.md` (core brief).
 3. `docs/lessons/README.md`, then ONLY the lesson files whose trigger matches the ticket.
 4. The files and ADRs the ticket names (Owns, append-only, "read first"). `docs/agents/FOUNDATION.md` only for the bullet you need.
